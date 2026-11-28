@@ -106,7 +106,7 @@ Every tag value on a deployed workload must have **one** authoritative definitio
 
 Do not duplicate Compose service names or Kubernetes label selectors in CSDM. CSDM declares the Application Service and its relationships; the container spec carries everything Discovery must read from the runtime.
 
-Host agents without a container or pod label surface may use interim host-level CMDB sync until a runtime label path exists — see [SN_Tag_Gaps.md](SN_Tag_Gaps.md).
+Host agents without a container or pod label surface use **query-based** service instances (`service_mapping: query`, query on the process CI), not tags and never the host — see [Modeling Best Practices, statements 3.4–3.5a](../../../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc).
 
 ---
 
@@ -328,7 +328,7 @@ See [DT_SN_Comparison_Process.md](DT_SN_Comparison_Process.md) for the full work
 |----------|----------|---------|-------------------|
 | Docker | Compose service | `cmdb_ci_docker_container` | **`discovery/docker/start.yml`** label sync (Docker Pattern enriches the container graph but not custom label rows) |
 | Kubernetes | Pod | `cmdb_ci_kubernetes_pod` | KVA Informer (source `system`); **`k8s/tasks/sync-pod-labels.yml`** bridges gaps |
-| Host | systemd agent | `cmdb_ci_linux_server` | **`discovery/host/deploy.yml`** host tag sync |
+| Host | systemd agent | none in SN — query-based service instance on `cmdb_ci_appl` (e.g. `elastic-agent@lab1`); `DT_TAGS` on the process for Dynatrace | sn-sync (`service_mapping: query`) |
 
 All Ansible label mirrors match and copy only **`servicenow.com/*`** keys. Tag-based Service Mapping matches **`servicenow.com/service-instance`** only; matching CIs become service members in **`svc_ci_assoc`**.
 

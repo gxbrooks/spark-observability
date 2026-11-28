@@ -77,6 +77,14 @@
           {{ lookup('file', sn_incident_integrations_dir + '/sys_script_em_alert_find_service.json') | from_json
              | combine({'script': lookup('file', sn_incident_integrations_dir + '/em_alert_find_service.br.js')}) }}
 
+    - name: Ensure incident-queue-traffic BR (queue incidents name their publishers and consumers)
+      ansible.builtin.include_tasks: tasks/upsert-record-by-name.yml
+      vars:
+        sn_upsert_table: sys_script
+        sn_upsert_body: >-
+          {{ lookup('file', sn_incident_integrations_dir + '/sys_script_incident_queue_traffic.json') | from_json
+             | combine({'script': lookup('file', sn_incident_integrations_dir + '/incident_queue_traffic.br.js')}) }}
+
     - name: Try L2IProcessPendingAlerts scheduled job (optional; often ACL-blocked)
       ansible.builtin.include_tasks: tasks/ensure-l2i-process-pending-job.yml
 

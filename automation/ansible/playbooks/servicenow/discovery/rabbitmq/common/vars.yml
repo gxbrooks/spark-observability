@@ -9,3 +9,6 @@ rmq_mgmt_url: "http://{{ eshop_public_host }}:{{ eshop_rabbitmq_mgmt_nodeport }}
 rmq_k8s_namespace: "{{ eshop_namespace }}"
 rmq_k8s_workload: rabbitmq
 rmq_amqp_port: 5672
+# Window of Dynatrace producer spans that relate publisher workloads to queues
+# (tasks/relate-queue-publishers.yml). A workload that has not published within it loses its link.
+rmq_publisher_lookback: 24h

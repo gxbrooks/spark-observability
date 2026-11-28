@@ -184,13 +184,16 @@
         (ansible_os_family == "Debian" or ansible_os_family == "RedHat") and
         elastic_agent_binary.stat.exists
 
+    # DT_TAGS is a space-separated list of key=value tags, so the value may not contain spaces:
+    # "Elastic Agent (Lab2)" is sanitized like a K8s label value ("Elastic-Agent-Lab2"), which the
+    # ServiceNow service-instance resolver maps back to the service instance.
     - name: Tag Elastic Agent process group for Dynatrace / CSDM
       copy:
         dest: /etc/systemd/system/elastic-agent.service.d/dt-tags.conf
         mode: '0644'
         content: |
           [Service]
-          Environment="DT_TAGS=[servicenow.com/service-instance]Elastic Agent ({{ inventory_hostname }})"
+          Environment="DT_TAGS=servicenow.com/service-instance={{ ('Elastic Agent (' ~ inventory_hostname ~ ')') | regex_replace('[^A-Za-z0-9._-]+', '-') | regex_replace('^[-._]+|[-._]+$', '') }}"
       when: >
         (ansible_os_family == "Debian" or ansible_os_family == "RedHat") and
         elastic_agent_binary.stat.exists

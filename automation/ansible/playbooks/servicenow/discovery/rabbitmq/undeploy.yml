@@ -1,5 +1,5 @@
 ---
-# Remove what RabbitMQ discovery created: consumer relationships, queue and broker CIs with discovery source
+# Remove what RabbitMQ discovery created: consumer and publisher relationships, queue and broker CIs with discovery source
 # RabbitMQ-API (their Contains/Runs on relationships go with them). The discovery source choice is kept,
 # since CMDB history references it; remove it with Terraform destroy or by hand if wanted.
 # Usage: cd automation/ansible && ansible-playbook -i inventory.yml playbooks/servicenow/discovery/rabbitmq/undeploy.yml

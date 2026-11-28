@@ -36,9 +36,11 @@ reads it too.
 
 **One manual step.** A workflow runs as its actor, the Dynatrace user who owns
 `DT_AUTOMATION_PLATFORM_TOKEN`. That user must grant the Workflows app its permissions once:
-Workflows → Settings → **Authorization settings** (at least `app-engine:apps:run`,
-`storage:events:read`, `storage:buckets:read`, `app-settings:objects:read`). Until then every run
-fails with "Please ensure Authorization Settings are configured for this user".
+Workflows app → gear icon → **Authorization settings** (per user, not per workflow): `app-engine:apps:run`,
+`app-engine:functions:run`, `app-settings:objects:read`, `storage:buckets:read`, `storage:events:read`
+and `storage:spans:read`. Until then every run fails with "Please ensure Authorization Settings are
+configured for this user", or with "Permission '<scope>' is required for actor …" for a missing one.
+The full list of tokens and grants is in [`vars/docs/secrets.md`](../../../../../../../vars/docs/secrets.md).
 
 Cut-over (per instance): grant the authorization, set `dt_event_path: workflow`, run `deploy.yml`,
 verify a problem reaches an incident, then deactivate the legacy SGC's connections.

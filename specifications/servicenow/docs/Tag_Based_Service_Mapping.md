@@ -12,7 +12,7 @@ Tag-based mapping matches discovered workload CIs to service instances using **`
 | 2 | `discovery/docker/start.yml` | Sync containers; upsert `servicenow.com/*` on container CIs |
 | 3 | **Docker Pattern** horizontal discovery on Lab3 (`discovery/start.yml --tags discovery_scan`) | Enriches container/process relationships (vertical SM) |
 | 4 | KVA + `discovery/k8s/start.yml` | K8s pod CIs; KVA copies pod labels (including `servicenow.com/service-instance`); pod sync mirrors `servicenow.com/*` |
-| 5 | `discovery/host/deploy.yml` | Host agents — `servicenow.com/*` on `cmdb_ci_linux_server` |
+| 5 | `discovery/host/deploy.yml` | Host agents are **not** tag-based: they use `service_mapping: query` (query-based service instance on the agent's process CI). This step removes leftover `servicenow.com/service-instance` rows. See [Modeling Best Practices](../../../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc), host-resident software |
 | 6 | **Instance UI** (below) | Verify the Tag Category + tag population rule on each service instance |
 
 ### cmdb_key_value and table ACLs
@@ -109,7 +109,7 @@ Sync canonical tags: `discovery/k8s/start.yml` (included in `discovery/k8s/start
 
 | Spec file | Service Instance pattern | Tag target CI |
 |-----------|----------------------------|---------------|
-| `elastic-agent.csdm.yaml` | `Elastic Agent (Lab1)` … | `cmdb_ci_linux_server` |
+| `elastic-agent.csdm.yaml` | `Elastic Agent (Lab1)` … | none — query-based (`name=elastic-agent@lab1` on `cmdb_ci_appl`) |
 
 Run `discovery/host/deploy.yml` after CSDM deploy.
 
@@ -119,7 +119,7 @@ Run `discovery/host/deploy.yml` after CSDM deploy.
 |-----------|----------------------------|---------------|
 | `dynatrace-monitoring.csdm.yaml` | `Dynatrace OneAgent (Lab1)` … (K8s-sanitized on the pod, e.g. `Dynatrace-OneAgent-Lab1`) | `cmdb_ci_kubernetes_pod` (Dynakube OneAgent pod) |
 
-Run `discovery/k8s/start.yml`. Do **not** tag both Elastic Agent and OneAgent on the same `linux_server` CI — they share one canonical `servicenow.com/service-instance` key per CI.
+Run `discovery/k8s/start.yml`. Do **not** use tag-based mapping for host agents: the base-system traversal rule *Application > Runs on::Runs > Hardware* (reverse) pulls every application on the host into the service, even when the tag is on the process CI. Use `service_mapping: query`.
 
 ### Excluded from tag-based SM
 
@@ -162,7 +162,7 @@ ansible-playbook -i inventory.yml playbooks/servicenow/discovery/docker/start.ym
 ansible-playbook -i inventory.yml playbooks/servicenow/discovery/k8s/start.yml \
   -e @../vars/secrets.yaml
 
-# Host agent servicenow.com labels on linux_server CIs
+# Host agent servicenow.com labels on the agents' process CIs
 ansible-playbook -i inventory.yml playbooks/servicenow/discovery/host/deploy.yml \
   -e @../vars/secrets.yaml
 

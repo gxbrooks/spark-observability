@@ -36,6 +36,17 @@
       "position": { "x": 0, "y": 1 },
       "predecessors": []
     },
+    "queue_publishers": {
+      "name": "queue_publishers",
+      "description": "Queue problems only (sn-event-kind QUEUE_EVENT): RabbitMQ publishes of the last 30 minutes by workload and routing key, from OneAgent producer spans. ServiceNow narrows them to the queue's publishers (CMDB Receives data from::Sends data to) in the incident work notes. Returns nothing for other problems.",
+      "action": "dynatrace.automations:execute-dql-query",
+      "input": {
+        "query": "{% set p = result('event_properties').records %}{% set kind = p[0]['sn-event-kind'] if p and 'sn-event-kind' in p[0] else '' %}fetch spans, from: now()-30m\n| filter \"{{ kind }}\" == \"QUEUE_EVENT\"\n| filter span.kind == \"producer\" and messaging.system == \"rabbitmq\" and isNotNull(k8s.workload.name)\n| parse messaging.destination.name, \"'Exchange: ' LD:exchange ' / RoutingKey: ' LD:routing_key\"\n| summarize publishes = count(), by:{workload = k8s.workload.name, exchange, routing_key}\n| sort publishes desc\n| limit 50"
+      },
+      "position": { "x": 0, "y": 2 },
+      "predecessors": ["event_properties"],
+      "conditions": { "states": { "event_properties": "OK" } }
+    },
     "send_event": {
       "name": "send_event",
       "description": "Send the problem as an ITOM event to the brooks-lab push connector instance.",
@@ -51,11 +62,11 @@
         "time_of_event": "{{ ((event()['event.end'] if event()['event.status'] == 'CLOSED' and event()['event.end'] else event()['event.start']) or event()['timestamp'])[:19] | replace('T', ' ') }}",
         "metric_name": "{{ event()['event.name'] }}",
         "description": "{{ event()['event.description'] if 'event.description' in event() else event()['event.name'] }}",
-        "additional_info": "{% set ev = event() %}{% set aid = ev['affected_entity_ids'] if 'affected_entity_ids' in ev and ev['affected_entity_ids'] else [] %}{% set anm = ev['affected_entity_names'] if 'affected_entity_names' in ev and ev['affected_entity_names'] else [] %}{% set aty = ev['affected_entity_types'] if 'affected_entity_types' in ev and ev['affected_entity_types'] else [] %}{% set eid = ev['root_cause_entity_id'] if 'root_cause_entity_id' in ev and ev['root_cause_entity_id'] else (aid[0] if aid else '') %}{% set enm = ev['root_cause_entity_name'] if 'root_cause_entity_name' in ev and ev['root_cause_entity_name'] else (anm[0] if anm else '') %}{% set ety = (eid.split('-')[0] if eid else ((aty[0] | replace('dt.entity.', '') | upper) if aty else '')) %}{% set recs = result('event_properties').records %}{% set props = recs[0] if recs else {} %}{ {% for k, v in props.items() %}{{ k | to_json }}: {{ v | to_json }}, {% endfor %}\"smartscape_entity_id\": {{ eid | to_json }}, \"smartscape_entity_type\": {{ ety | to_json }}, \"smartscape_entity_name\": {{ enm | to_json }}, \"problem_url\": {{ problem_link() | to_json }}, \"workflow_link\": {{ execution()['workflow']['link'] | to_json }}, \"davis_problem\": {{ event() | to_json }} }"
+        "additional_info": "{% set ev = event() %}{% set aid = ev['affected_entity_ids'] if 'affected_entity_ids' in ev and ev['affected_entity_ids'] else [] %}{% set anm = ev['affected_entity_names'] if 'affected_entity_names' in ev and ev['affected_entity_names'] else [] %}{% set aty = ev['affected_entity_types'] if 'affected_entity_types' in ev and ev['affected_entity_types'] else [] %}{% set eid = ev['root_cause_entity_id'] if 'root_cause_entity_id' in ev and ev['root_cause_entity_id'] else (aid[0] if aid else '') %}{% set enm = ev['root_cause_entity_name'] if 'root_cause_entity_name' in ev and ev['root_cause_entity_name'] else (anm[0] if anm else '') %}{% set ety = (eid.split('-')[0] if eid else ((aty[0] | replace('dt.entity.', '') | upper) if aty else '')) %}{% set recs = result('event_properties').records %}{% set props = recs[0] if recs else {} %}{ {% for k, v in props.items() %}{{ k | to_json }}: {{ v | to_json }}, {% endfor %}\"smartscape_entity_id\": {{ eid | to_json }}, \"smartscape_entity_type\": {{ ety | to_json }}, \"smartscape_entity_name\": {{ enm | to_json }}, {% set qp = result('queue_publishers') %}\"queue_publishers_json\": {{ ((qp['records'] if qp and 'records' in qp else []) | to_json) | to_json }}, \"problem_url\": {{ problem_link() | to_json }}, \"workflow_link\": {{ execution()['workflow']['link'] | to_json }}, \"davis_problem\": {{ event() | to_json }} }"
       },
-      "position": { "x": 0, "y": 2 },
-      "predecessors": ["event_properties"],
-      "conditions": { "states": { "event_properties": "OK" } }
+      "position": { "x": 0, "y": 3 },
+      "predecessors": ["queue_publishers"],
+      "conditions": { "states": { "queue_publishers": "ANY" } }
     }
   }
 }

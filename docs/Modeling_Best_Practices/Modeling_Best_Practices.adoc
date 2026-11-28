@@ -1,0 +1,756 @@
+= Observability Modeling Best Practices
+Gary Brooks
+2026-11-28
+:doctype: article
+:toc: left
+:toclevels: 2
+:sectnums:
+:sectnumlevels: 3
+:icons: font
+:source-highlighter: rouge
+:listing-font-size: 8
+:docinfo: shared
+:docinfodir: docinfo
+:imagesdir: images
+:xrefstyle: short
+:description: Technical policies and guidelines for modeling applications, services and their dependencies consistently across Dynatrace and ServiceNow CMDB/CSDM.
+
+This document is a Technical Policies and Guidelines (TPG) document. It sets out how to model applications, services and their dependencies so that Dynatrace and the ServiceNow CMDB describe the same system in the same terms.
+
+When the two models agree, a problem detected in Dynatrace becomes a ServiceNow alert on the right configuration item (CI). The alert then opens an incident on the right service instance, and that incident names the service and offering it affects. When the models disagree, the same problem lands on the wrong service, on no service, or on a service that has absorbed half a host.
+
+The statements apply to any estate that monitors with Dynatrace and runs service operations in ServiceNow. The Commentary gives each practice's *what*, *where*, *why* and *how*, with examples.
+
+[NOTE]
+====
+*Planned illustrations:* the Commentary marks where figures of CIs, entities and their relationships will go, and where screen captures of the ServiceNow and Dynatrace views will go.
+====
+
+== Purpose
+
+The purpose of this TPG is to:
+
+* give application, platform, Dynatrace and ServiceNow teams one set of modeling rules, so that each team's configuration fits the others';
+* make event-to-incident routing depend on modeled facts rather than on naming conventions or hand-entered data;
+* record the anti-patterns we have hit, with their symptoms, so others can recognize them.
+
+The audiences are application developers, platform engineers, Dynatrace operators, ServiceNow CMDB administrators and service owners.
+
+The statements follow the key words of the meta-standard _Key Words for Authoring Standards_:
+
+* *must* and *must not* are mandatory;
+* *should* and *should not* are best and worst practices;
+* *may* marks an allowed variation.
+
+== Definitions
+
+These terms are used in the Statements. Terms specific to one product are marked with that product.
+
+[cols="1,3",options="header"]
+|===
+|Term |Definition
+
+|CI
+|Configuration item: a record in the ServiceNow CMDB.
+
+|CSDM
+|Common Service Data Model: ServiceNow's reference model for services and the CIs they rely on. This TPG covers versions 4.0 and 5.0.
+
+|Service instance
+|The deployed, operable instance of an application in one environment (table `cmdb_ci_service_auto` and its children). CSDM 4.0 calls it _Application Service_.
+
+|Business service offering (BSO)
+|The consumable form of a business service, such as "Payments - Production". Its parent is the business service.
+
+|Technology management service / offering (TMS / TMO)
+|An infrastructure or platform service and its offering, for example "Linux Servers - Production". CSDM 4.0 calls them _Technical Service_ and _Technical Service Offering_.
+
+|Dynamic CI group (DCG)
+|A CI group whose members are defined by a CMDB query (`cmdb_ci_query_based_service`).
+
+|Tag-based service
+|A service instance whose members are the CIs carrying its tag value, together with what traversal rules add (`cmdb_ci_service_by_tags`).
+
+|Traversal rule
+|A ServiceNow rule (`svc_traversal_rules`) that tells service population which relationships to follow from a member CI, and in which direction.
+
+|Service-instance tag
+|The key/value pair that names a CI's service instance. The key is `servicenow.com/service-instance`.
+
+|Label / annotation
+|Kubernetes key/value metadata. Labels are selectable and synchronized into the CMDB. Annotations are not selectable.
+
+|Process group
+|Dynatrace's grouping of equivalent processes across hosts.
+
+|Davis event / problem
+|A Dynatrace detection, and the problem that groups related detections.
+
+|Event property
+|A key/value pair on a Davis event that ServiceNow reads to route it, such as `sn-impact`.
+
+|Producer span
+|A distributed-trace span that records a message being published, including its destination.
+
+|Exchange, routing key, binding
+|AMQP terms. A publisher sends a message to an _exchange_ with a _routing key_. _Bindings_ decide which queues receive it.
+
+|Discovery source
+|The system that created and maintains a CI or relationship, such as a broker API, a Kubernetes agent or a Dynatrace import.
+|===
+
+== Roles and Responsibilities
+
+Each role owns part of the model, and a practice usually needs more than one of them.
+
+[cols="1,3",options="header"]
+|===
+|Role |Responsibilities
+
+|Application developer
+|Owns deployment descriptors: labels, annotations, environment variables and the service-instance value they carry.
+
+|Platform engineer
+|Owns hosts, clusters and host-resident agents, and their tagging.
+
+|Dynatrace operator
+|Owns host groups, tagging rules, event properties, log pipelines and the workflow that forwards problems.
+
+|ServiceNow CMDB administrator
+|Owns CSDM objects, discovery integrations, tag categories, traversal rules and event and alert rules.
+
+|Service owner
+|Decides which service instances, offerings and environments exist, and approves exceptions to *should* statements.
+|===
+
+== Statements
+
+=== General principles
+
+[#s1-1]
+1.1. A service-instance tag *must* be placed on the CI or entity that represents the software (workload, container or process). It *must not* be placed on the host, node, namespace or cluster the software runs on. See <<c-tag-software,commentary>>.
+
+[#s1-2]
+1.2. Relationships *must* come from a discovery source that observes them and reconciles on every run. Relationships *must not* be entered by hand. See <<c-discover,commentary>>.
+
+[#s1-3]
+1.3. The service-instance name *must* be defined once, in the service-instance specification. Every label, annotation, tag and pipeline mapping *must* derive from that definition. See <<c-single-source,commentary>>.
+
+[#s1-4]
+1.4. Events *should* bind to stable entities (a workload, process group or queue) rather than to replaceable ones (a pod or container instance). See <<c-stable,commentary>>.
+
+[#s1-5]
+1.5. A service-instance value carried by labels, environment variables or tags *must* use the sanitized form: runs of characters outside `[A-Za-z0-9._-]` become `-`, and leading and trailing separators are trimmed. See <<c-sanitize,commentary>>.
+
+=== CSDM objects and relationships
+
+[#s2-1]
+2.1. A business service offering *must* relate to its service instances with *Depends on::Used by*, with the offering as parent.
+
+[#s2-2]
+2.2. A technology management offering *must* relate to its dynamic CI groups and service instances with *Contains::Contained by*.
+
+[#s2-3]
+2.3. Automation *should* write *Uses::Used by* from a business application to its service instances (CSDM 5.0). Automation that reads the model *must* also accept *Consumes::Consumed by* (CSDM 4.0).
+
+[#s2-4]
+2.4. A CI *should* reach at most one technology management offering through dynamic CI groups.
+
+[#s2-5]
+2.5. A service instance *should* represent one application in one environment. The environment *should* be expressed by the offering it belongs to.
+
+[#s2-6]
+2.6. A business service *must not* relate directly to a service instance. It reaches service instances only through its offerings.
+
+[#s2-7]
+2.7. Automation *should not* depend on the service-instance classes new in CSDM 5.0 (data, connection, network, facility and operational-process service instances) for event impact. ServiceNow does not include them in Event Impact Analysis.
+
+[#s2-8]
+2.8. Automation *must* use CSDM table names, which are the same in CSDM 4.0 and 5.0, and *must not* depend on display labels. See <<c-csdm,commentary>>.
+
+=== Service-instance identity
+
+[#s3-1]
+3.1. For a containerized application on Kubernetes, the service-instance tag *must* be a label on the workload controller (Deployment, StatefulSet or DaemonSet) and on its pod template. It *must not* be applied only to running pods. See <<c-k8s,commentary>>.
+
+[#s3-2]
+3.2. For a containerized application on Kubernetes, the pod template *should* also carry the annotation `metadata.dynatrace.com/sn-service-instance` with the same value, so that Dynatrace stamps it on the pod's logs, metrics and spans.
+
+[#s3-3]
+3.3. For a containerized application on a Docker or Compose host, the service-instance tag *must* be a container label, and the container *should* set `DT_TAGS` with the same key and value. See <<c-docker,commentary>>.
+
+[#s3-4]
+3.4. For software installed directly on a host (agents, daemons, monolithic applications on virtual machines or bare metal), the service instance *should* be query-based (`cmdb_ci_query_based_service`, classification Application Service), with a query that selects the software's process CI. Where a tag is used anyway, it *must* be placed on the process CI and *must not* be placed on the host's server CI. See <<c-host,commentary>>.
+
+[#s3-5]
+3.5. The query of a host-resident service instance *should not* select the host. The host belongs to its technology management offering's dynamic CI group, and host alerts route there.
+
+[#s3-5a]
+3.5a. Teams *should not* change the base-system tag-based traversal rules, such as setting `reverse=false` on *Application > Runs on::Runs > Hardware*. The change applies to every tag-based service on the instance, and upgrades may revert or skip it.
+
+[#s3-6]
+3.6. `DT_TAGS` *must* use the form `key=value`. Values *must not* contain spaces, because `DT_TAGS` is a space-separated list.
+
+=== Event properties
+
+[#s4-1]
+4.1. Every event sent to ServiceNow *must* carry `sn-event-kind`, `sn-impact` and `sn-urgency`. See <<c-events,commentary>>.
+
+[#s4-2]
+4.2. Log events *should* take the service instance from the telemetry attribute that Dynatrace copies from the workload annotation (statement <<s3-2,3.2>>). They *should not* derive it from pod, workload or process names.
+
+[#s4-3]
+4.3. A log event that must clear after a quiet period *must* set `dt.davis.timeout` (in minutes). `dt.davis.event_timeout` *must not* be used, because Dynatrace stores it but ignores it.
+
+[#s4-4]
+4.4. Event property values that ServiceNow parses *should* use the same sanitized form as the tags (statement <<s1-5,1.5>>).
+
+=== Messaging and queues
+
+[#s5-1]
+5.1. A message broker *must* be modeled as a CI that *Contains* its queues, from the broker's own management interface. See <<c-queues,commentary>>.
+
+[#s5-2]
+5.2. Each consuming workload *must* relate to the queue with *Depends on::Used by* (consumer as parent), discovered from the broker's live consumer list.
+
+[#s5-3]
+5.3. Each publishing workload *should* relate to the queue with *Receives data from::Sends data to* (queue as parent). These relationships *should* be discovered from producer spans, resolved to queues through the broker's bindings.
+
+[#s5-4]
+5.4. Queue relationships *must not* be entered by hand (statement <<s1-2,1.2>>).
+
+[#s5-5]
+5.5. A publisher *must not* be related to a queue with *Depends on::Used by*. That type means consumer, and impact analysis would treat the publisher as one.
+
+[#s5-6]
+5.6. Queue-depth and no-consumer alerts *must* bind to the queue CI. Publish failures *should* raise alerts on the publisher's service instance.
+
+[#s5-7]
+5.7. An incident on a queue *should* name the queue's publishers, with their recent publish counts, and its consumers.
+
+=== Anti-patterns
+
+[#s6-1]
+6.1. Teams *must not* tag hosts with application identities (<<ap-host-tag,anti-pattern>>).
+
+[#s6-2]
+6.2. Teams *must not* label running pods as the only carrier of identity (<<ap-pod-only,anti-pattern>>).
+
+[#s6-3]
+6.3. Teams *should not* infer service instances from resource names (<<ap-name-inference,anti-pattern>>).
+
+[#s6-4]
+6.4. Teams *must not* leave monitored entities outside the service model when they raise alerts (<<ap-orphan-entities,anti-pattern>>).
+
+[#s6-5]
+6.5. Two owners *must not* write the same tag key on the same CI (<<ap-shared-key,anti-pattern>>).
+
+== Commentary
+
+=== General principles
+
+[#c-tag-software]
+==== Tag the software, not where it runs
+
+*What.* The service-instance tag identifies the software. It goes on the most specific stable CI that represents the software: the workload controller, the container or the process.
+
+*Where.* Every platform. The level differs by platform (<<c-k8s>>, <<c-docker>>, <<c-host>>).
+
+*Why.* Tag-based population starts from tagged CIs and then follows traversal rules. A tag one level too high captures everything beneath it. A host tag can pull every application, endpoint and container on that host into one service instance (<<ap-host-tag>>).
+
+*How.* Follow the platform-specific statements in <<Service-instance identity>>.
+
+[#c-discover]
+==== Discover relationships; never hand-enter them
+
+*What.* Each relationship has a discovery source that observes it (a broker API, a Kubernetes agent, distributed traces, a Dynatrace topology import). That source creates the relationship and removes it once it is no longer observed.
+
+*Where.* All CMDB relationships below the CSDM layer. CSDM objects themselves come from a version-controlled specification.
+
+*Why.* Hand-entered relationships do not scale, and nothing tells you when they go stale. A relationship no discovery can reproduce cannot be verified.
+
+*How.* Write each discovery as an idempotent reconciliation:
+
+. compute the relationships that should exist;
+. read the ones that do;
+. create the missing ones and delete the extra ones.
+
+Guard the delete step so that an empty read, such as an outage, removes nothing (<<c-queues>>).
+
+[#c-single-source]
+==== One source of truth for service-instance identity
+
+*What.* Define the service-instance name once, in the service-instance specification. Labels, annotations, `DT_TAGS`, pipeline mappings and CSDM records derive from it.
+
+*Where.* Deployment templates, Dynatrace pipelines and CMDB synchronization.
+
+*Why.* Each copy of a mapping can drift from the others. When it does, an event names a service instance that the CMDB does not know.
+
+*How.* Render deployment descriptors from the specification (template variables), not from literals. Pipelines read the attribute that the platform stamps from the descriptor (<<s4-2,statement 4.2>>).
+
+[#c-stable]
+==== Bind events to stable entities
+
+*What.* Events bind to the workload, process group or queue, not to the pod or container instance.
+
+*Where.* Dynatrace pipelines and event templates, and ServiceNow CI binding.
+
+*Why.* Pods and containers are replaced on every restart and rollout. An alert bound to a deleted pod CI has no service context. Repeated alerts on new pods do not correlate.
+
+*How.* Set the event's source entity to the workload when the event is extracted, and fall back to the process group, then the host.
+
+[#c-sanitize]
+==== Sanitized values
+
+*What.* Service-instance values travel through Kubernetes labels, `DT_TAGS`, Dynatrace attributes and CMDB key/values, so they use a form that all of these accept.
+
+*Why.* Kubernetes label values reject spaces and parentheses. `DT_TAGS` splits on spaces. The display name "Log Shipper (Host 2)" survives neither; its sanitized form `Log-Shipper-Host-2` survives both.
+
+*How.* Sanitize as statement <<s1-5,1.5>> describes. ServiceNow resolves a sanitized value back to the service instance by sanitizing each candidate's display name and comparing.
+
+Implement the rule in one shared function per language. Four separate copies of it have proved hard to keep in step.
+
+=== CSDM objects and relationships
+
+[#c-csdm]
+==== Objects and relationships
+
+The table lists the CSDM objects that this TPG relies on, by their CSDM 5.0 label and table. Look for the table name: it is the same in both versions and is what automation uses.
+
+[cols="2,3",options="header"]
+|===
+|CSDM 5.0 object |Table
+
+|Business application |`cmdb_ci_business_app`
+|Business service |`cmdb_ci_service_business`
+|Business service offering |`service_offering` (classification Business Service)
+|Service instance |`cmdb_ci_service_auto` and children
+|Technology management service |`cmdb_ci_service_technical`
+|Technology management offering |`service_offering` (classification Technical Service)
+|Dynamic CI group |`cmdb_ci_query_based_service`
+|===
+
+The service-instance children are:
+
+* `cmdb_ci_service_discovered`: manual or mapped;
+* `cmdb_ci_service_by_tags`: tag-based, for containerized applications (<<c-k8s>>, <<c-docker>>);
+* `cmdb_ci_service_calculated`;
+* `cmdb_ci_query_based_service`: query-based, for host-resident software (<<c-host>>), and as dynamic CI groups under technology management offerings.
+
+The next table shows the relationships between those objects. Every relationship points from the service or offering (parent) to what it uses.
+
+[cols="3,2",options="header"]
+|===
+|Parent → child |Relationship
+
+|Business application → business service |Contains::Contained by
+|Business service → offering |`parent` reference
+|Business service offering → service instance |Depends on::Used by
+|TMS → TMO |`parent` reference
+|TMO → dynamic CI group |Contains::Contained by
+|Service instance → service instance |Depends on::Used by
+|Service instance → member CIs |`svc_ci_assoc` membership
+|===
+
+[#c-csdm-versions]
+==== CSDM 4.0 and 5.0
+
+The table compares the two versions on the points that affect automation. After the table, each row has a subsection that says what to code.
+
+[cols="1,2,2",options="header"]
+|===
+|Area |CSDM 4.0 |CSDM 5.0
+
+|Domains |Foundation, Design, Build, Manage Technical Services, Sell/Consume |Lifecycle stages; Ideation & Strategy is new
+|Service instance label |Application Service |Service Instance
+|Technical service label |Technical Service |Technology Management Service
+|Application → service instance |Consumes::Consumed by |Uses::Used by
+|Offering → service instance |Depends on (BSO); Contains (TMO) |Unchanged
+|Instance → instance |Depends on or Sends data to |Depends on::Used by
+|New instance classes |– |Data, connection, network, facility, operational process
+|TMO per CI |– |At most one, through DCGs
+|Environment |Implied |One instance per environment
+|===
+
+*Domains.* These affect documentation only, not code.
+
+*Service instance label.* Tables are unchanged. Use "service instance" in code and documentation.
+
+*Technical service label.* Tables and `service_classification` are unchanged.
+
+*Application → service instance.* Write *Uses::Used by*, and accept both types when reading (statement <<s2-3,2.3>>). The CSDM 5.0 white paper's figure shows *Uses*, but its text still says "consumes". This is unconfirmed.
+
+*Offering → service instance.* No change to code.
+
+*Instance → instance.* Use *Depends on::Used by* between service instances. *Receives data from::Sends data to* is kept for CI-level messaging (<<c-queues>>).
+
+*New instance classes.* These are model-only, with no user interface, and are not part of Event Impact Analysis (statement <<s2-7,2.7>>).
+
+*TMO per CI.* Data synchronization copies the support and managed-by groups from the offering onto each CI, so a second TMO overwrites the first (statement <<s2-4,2.4>>). Keep dynamic CI group queries disjoint.
+
+*Environment.* Create one service instance per environment, region or line of business (statement <<s2-5,2.5>>). No CSDM 5.0 change to the `environment` attribute was found.
+
+Sources:
+
+* CSDM 5 white paper (May 2025);
+* CSDM 4.0 Draft V2 white paper (January 2022);
+* ServiceNow Docs, "CSDM data domains".
+
+Links are in <<References>>.
+
+=== Service-instance identity
+
+The table summarizes where the service-instance tag goes for each kind of application, and where it must not go. The subsections give the details and descriptor snippets.
+
+[cols="2,3,2",options="header"]
+|===
+|Application context |Carrier |Not on
+
+|Containerized, Kubernetes |Controller and pod-template label; pod-template annotation |Namespace, node, running pod only
+|Containerized, Docker host |Container label; `DT_TAGS` |Docker host
+|Host-resident (agent, daemon, monolith) |`DT_TAGS` on the process; query-based service instance on the process CI |Server CI; tag-based population
+|===
+
+[#c-k8s]
+==== Containerized applications on Kubernetes
+
+*What.* The workload controller and its pod template carry the label `servicenow.com/service-instance`. The pod template also carries the annotation `metadata.dynatrace.com/sn-service-instance` with the same sanitized value.
+
+*Where.* Every Deployment, StatefulSet and DaemonSet that delivers part of a service instance, including platform agents deployed by operators.
+
+*Why.*
+
+* *Controller label.* The ServiceNow Kubernetes agent copies controller and pod labels into CMDB key/values, so the stable controller CI joins the service instance.
+* *Pod-template label.* Every pod starts with the label, so no pod is ever missing the tag.
+* *Annotation.* Dynatrace copies `metadata.dynatrace.com/<key>` annotations onto every log, metric and span of the pod. This lets pipelines name the service instance without any name-based inference. Dynatrace does not copy arbitrary labels onto telemetry.
+
+*How.* Render both from the specification (<<c-single-source>>).
+
+.Kubernetes workload carrying the service-instance label and annotation
+[source,yaml]
+----
+# Specification 5-1
+# Key fields: metadata.labels, spec.template.metadata.labels,
+#             spec.template.metadata.annotations
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+  labels:
+    servicenow.com/service-instance: Orders-API        # controller CI
+spec:
+  selector:
+    matchLabels: { app: orders-api }
+  template:
+    metadata:
+      labels:
+        app: orders-api
+        servicenow.com/service-instance: Orders-API    # every pod
+      annotations:
+        metadata.dynatrace.com/sn-service-instance: Orders-API   # telemetry
+----
+
+[NOTE]
+====
+_Planned figure:_ the Deployment, ReplicaSet and pod CIs with their key/values, the tag-based service instance, its offering, and the Dynatrace workload entity.
+====
+
+[#c-docker]
+==== Containerized applications on Docker hosts
+
+*What.* The container carries the label `servicenow.com/service-instance` and the environment variable `DT_TAGS=servicenow.com/service-instance=<value>`.
+
+*Where.* Containers started by Compose or by other host-level container runtimes, outside Kubernetes.
+
+*Why.*
+
+* The container label reaches the CMDB through container discovery.
+* `DT_TAGS` tags the Dynatrace process group, so Dynatrace events can name the service instance.
+
+*How.*
+
+.Compose service carrying the service-instance label and DT_TAGS
+[source,yaml]
+----
+# Specification 5-2
+# Key fields: labels, environment.DT_TAGS
+services:
+  collector:
+    image: example/collector:1.0
+    labels:
+      servicenow.com/service-instance: "Telemetry Collector"
+    environment:
+      DT_TAGS: "servicenow.com/service-instance=Telemetry-Collector"
+----
+
+The container label may keep the display name, because the CMDB tag category accepts it. `DT_TAGS` must use the sanitized value (statement <<s3-6,3.6>>).
+
+[#c-host]
+==== Software installed on hosts
+
+*What.* For agents, daemons and monolithic applications that run as host processes:
+
+* Dynatrace: `DT_TAGS` is set on the process, so events can name the service instance.
+* ServiceNow: the service instance is query-based. Its query selects the process CI (for example `cmdb_ci_appl`, as imported from Dynatrace), and its members are exactly what the query selects. ServiceNow needs no tag.
+
+*Where.* Any software whose only CMDB representation besides the host is a process or application CI.
+
+*Why.*
+
+* *Not tag-based.* Tag-based population follows traversal rules. Out of the box, the *Service by Tags* rule *Application > Runs on::Runs > Hardware* has `reverse=true`. From a tagged process it reaches the host, and from the host every other application that runs on it. That rule suits estates that tag servers or virtual machines to mean "everything on these machines". It does not suit host-resident software that shares the host with other services.
+* *Not by changing the rule.* Setting `reverse=false` would fix this one case but change every tag-based service on the instance (statement <<s3-5a,3.5a>>).
+* *Query-based.* A query-based service instance does no traversal. Two service instances on the same host then share nothing: neither includes the other's CIs, and no relationship joins them.
+* *Not the host.* The host's home is the technology management offering's dynamic CI group (statement <<s2-4,2.4>>). Service resolution prefers a service instance the CI is a member of, so a host in an application's query would pull every host alert onto that application (statement <<s3-5,3.5>>).
+
+*How.*
+
+. Set `DT_TAGS` in the service unit (Specification 5-3).
+. Declare the service instance with `service_mapping: query` and a query on the process CI (Specification 5-4). The deploy creates `cmdb_ci_query_based_service` with that table and filter. ServiceNow materializes the members into `svc_ci_assoc`.
+. Remove any service-instance tag that an earlier tag-based setup wrote, on the process CI or the host.
+. When converting a formerly tag-based service instance, reclass it in place, which keeps its sys_id and offering relationship. Then remove the links the tag populator left behind: *Use End Point To* links to endpoints, and *Depends on* links to the host. Otherwise they still draw the host's applications on the service map.
+
+We observed the difference on a log-shipping agent:
+
+* tag on the server CI: 1,098 members;
+* tag on the process CI: 573 members;
+* query-based: 1 member, the agent's own process CI.
+
+.systemd drop-in that tags a host process for Dynatrace
+[source,ini]
+----
+# Specification 5-3
+# Key fields: DT_TAGS (key=value, no spaces)
+# /etc/systemd/system/log-shipper.service.d/dt-tags.conf
+[Service]
+Environment="DT_TAGS=servicenow.com/service-instance=Log-Shipper-Host-2"
+----
+
+.Query-based service-instance specification selecting the process CI
+[source,yaml]
+----
+# Specification 5-4
+# Key fields: platform, service_mapping, query.table, query.condition
+service_instances:
+  - name: "Log Shipper ({host})"
+    platform: host
+    service_mapping: query
+    query:
+      table: cmdb_ci_appl
+      condition: "name=log-shipper@{host_lower}"   # the process CI only, not the host
+    service_offering: Log Shipper - Production
+    expand:
+      inventory_group: linux_hosts
+----
+
+[NOTE]
+====
+_Planned figure:_ the host, its process CIs connected by *Runs on*, the traversal path that pulls host-resident applications into a tag-based service, and the query-based service instance with its single member. Include a screen capture of the service map before and after the fix.
+====
+
+=== Event properties
+
+[#c-events]
+==== Properties that route events
+
+*What.* Davis events carry properties that ServiceNow uses to route them. The workflow that forwards problems to ServiceNow passes the properties to the alert's additional information.
+
+The table lists the properties, each followed by its meaning. Look for the ones your event type needs.
+
+[cols="1,3",options="header"]
+|===
+|Property |Meaning
+
+|`sn-event-kind` |Event family: log, CPU, queue, and so on
+|`sn-impact`, `sn-urgency` |Priority inputs; the alert severity is raised to the lower of the two
+|`sn-service-instance` |Service instance (sanitized)
+|`sn-environment` |Environment
+|`sn-metric-class`, `sn-log-signature` |Alert grouping keys
+|`k8s-*` |Workload, namespace, pod and cluster, for CI binding
+|`dt.davis.timeout` |Minutes an event stays open without recurrence
+|===
+
+*Where.* Log pipelines set them when events are extracted. Metric events set them in the event template's metadata.
+
+*Why.* Each property removes a guess from ServiceNow, which otherwise infers priority and service from descriptions or names.
+
+*How.*
+
+.Metric event template metadata for a queue backlog
+[source,json]
+----
+// Specification 5-5
+// Key fields: eventTemplate.metadata
+"eventTemplate": {
+  "title": "Queue {dims:queue} backlog above 25",
+  "metadata": [
+    { "metadataKey": "sn-event-kind",   "metadataValue": "QUEUE_EVENT" },
+    { "metadataKey": "sn-metric-class", "metadataValue": "queue-backlog" },
+    { "metadataKey": "sn-impact",       "metadataValue": "2" },
+    { "metadataKey": "sn-urgency",      "metadataValue": "2" }
+  ]
+}
+----
+
+For log alerts, set `dt.davis.timeout: 60`. The alert then stays open while the message recurs within an hour, and clears an hour after the last occurrence.
+
+=== Messaging and queues
+
+[#c-queues]
+==== Model
+
+*What.* The broker *Contains* its queues. Consumers *Depend on* the queue. The queue *Receives data from* its publishers.
+
+*Where.* AMQP brokers and similar message brokers where publishers address an exchange or topic rather than a queue.
+
+*Why.*
+
+* *Consumers* are visible to the broker as live connections on the queue.
+* *Publishers* are not visible to the broker as queue clients: they publish to an exchange with a routing key, and short-lived publishing channels leave nothing behind to attribute. Even detailed broker statistics count publishes per channel and exchange, not per queue.
+* *Distributed traces* record each publish as a producer span with the exchange, the routing key and the publishing workload.
+* *Bindings* map the exchange and routing key to queues. Joining the two yields publisher → queue.
+* *Why not model exchanges as CIs.* The CMDB has no exchange class, so the binding is resolved during discovery into direct queue → publisher relationships.
+
+*How.*
+
+. Read the broker, its queues, consumers, exchanges and bindings from the broker's management interface.
+. Reconcile the broker and its queues through the identification engine, recording the broker interface as the discovery source.
+. Map each consumer's connection address to its pod, then to its workload, and relate the workload to the queue.
+. Query producer spans for the lookback window (Specification 5-6).
+. Resolve each exchange and routing key to queues: direct exchanges by exact key, fanout exchanges to every bound queue, topic exchanges by AMQP pattern.
+. Relate each publisher workload to its queues. Remove relationships that are no longer observed, but only when the span read returned data.
+. Record each queue's bindings on the queue CI, one key/value per binding (`rabbitmq.binding/<exchange>/<routing key>`). A key/value holds only 254 characters, too few for a list. The incident note (<<c-queue-depth>>) uses these rows to count only the publishes routed to the queue.
+
+.Producer spans by workload, exchange and routing key
+[source,sql]
+----
+-- Specification 5-6
+-- Key fields: span.kind, messaging.destination.name, k8s.workload.name
+fetch spans, from: now()-24h
+| filter span.kind == "producer" and k8s.namespace.name == "<namespace>"
+| filter startsWith(messaging.destination.name, "Exchange: ")
+| parse messaging.destination.name,
+        "'Exchange: ' LD:exchange ' / RoutingKey: ' LD:routing_key"
+| summarize publishes = count(), by:{k8s.workload.name, exchange, routing_key}
+----
+
+[NOTE]
+====
+_Planned figure:_ broker, queues, consumer and publisher workloads with their relationship types and a legend, beside the corresponding Dynatrace trace view.
+====
+
+[#c-queue-depth]
+==== Tracking down what is loading a queue
+
+*What.* A queue-depth alert binds to the queue CI. Its incident carries a work note that names:
+
+* the queue's publishers, with their publish counts for the last 30 minutes by routing key;
+* the queue's consumers.
+
+*Where.* Incidents on queue CIs.
+
+*Why.* A backlog has two causes: more publishes, or slower or missing consumption. The note shows which side changed without leaving the incident.
+
+*How.*
+
+. The forwarding workflow runs a producer-span query for queue problems and attaches the counts to the event.
+. ServiceNow keeps only the counts for this queue's publishers and bound routing keys, as recorded in the CMDB, and writes the note when the incident is created.
++
+Exact-key matching suits direct exchanges. _Open:_ topic and fanout bindings are not yet matched in the note.
+. The responder then opens the queue's map, where publishers and consumers sit with their service instances.
+. For detail, the responder filters Dynatrace spans on the routing keys bound to the queue.
+
+[#c-publish-failure]
+==== When a publish or the broker fails
+
+*What.* A failed publish is the publisher's problem. A broker outage is the broker's problem.
+
+*Where.* Publishers' logs and service metrics; the broker workload's health.
+
+*Why.* The publisher sees the failure first. Its logs and failure rate identify which service is affected, and the broker CI cannot.
+
+*How.*
+
+* Alert on the publisher's messaging errors in its logs, routed to the publisher's service instance (statement <<s5-6,5.6>>).
+* For the broker, alert on its workload's health. The queues' no-consumer and backlog alerts follow from the outage.
+
+=== Anti-patterns
+
+[#ap-host-tag]
+==== Application tag on a host
+
+*Symptom.* A tag-based service instance for a host agent has hundreds of members, including unrelated applications, endpoints and containers on the same host. Its service map shows false dependencies, for example from the agent to a message broker that happens to share the host. Host alerts open incidents against the agent's service.
+
+*Cause.* A synchronization wrote the agent's service-instance tag onto the server CI, because the specification declared the agent as "host platform". Tag-based population and its traversal rules then gathered everything related to the host.
+
+*Remedy.* Make the service instance query-based on the process CI (<<c-host>>), remove the tag from the server CI, and remove the links the tag populator left behind. Moving the tag to the process CI alone is not enough: the base-system traversal rule still climbs to the host and back down to its applications.
+
+[#ap-dt-tags-spaces]
+==== Values with spaces in DT_TAGS
+
+*Symptom.* A Dynatrace process group shows fragments such as `[servicenow.com/service-instance]Log`, `Shipper` and `(Host`. No tag carries the full value.
+
+*Cause.* `DT_TAGS` was set as `[key]Display Name (Host 2)`. Dynatrace splits `DT_TAGS` on spaces, and the bracket form is not `key=value`.
+
+*Remedy.* Use `DT_TAGS=key=Sanitized-Value` (statement <<s3-6,3.6>>). Fragments recorded earlier may remain on the entity until it ages out.
+
+[#ap-pod-only]
+==== Labels on running pods only
+
+*Symptom.* After a restart or rollout, a pod CI has no service-instance tag until an automation job runs again.
+
+*Cause.* `kubectl label pod` was used instead of the controller's pod template.
+
+*Remedy.* Put the label in the pod template (statement <<s3-1,3.1>>). For operator-managed agents, set it through the operator's custom resource.
+
+[#ap-name-inference]
+==== Service instances inferred from names
+
+*Symptom.* A renamed workload, or a new one sharing a prefix, lands on the wrong service instance, or on none.
+
+*Cause.* Pipelines derive the service instance from pod, workload or process name prefixes, or repeat a name-to-instance map in their own code.
+
+*Remedy.* Read the annotation-stamped attribute (statement <<s4-2,4.2>>), and remove the fallbacks once every workload carries the annotation.
+
+[#ap-orphan-entities]
+==== Monitored entities outside the service model
+
+*Symptom.* Incidents open with no business service or offering, for example on Dynatrace service CIs imported by a topology integration.
+
+*Cause.* The imported CIs have no relationship to any service instance, so service resolution finds nothing.
+
+*Remedy.* Relate each imported service to the service instance of its process group or workload, through discovery. _Open:_ no discovery does this yet.
+
+[#ap-shared-key]
+==== One key, several owners
+
+*Symptom.* A CI's service-instance value flips between two values as two synchronizations run.
+
+*Cause.* The CMDB keeps one value per CI and key, and two agents, or an agent and a host process, tag the same CI.
+
+*Remedy.* Tag each piece of software's own CI (statement <<s1-1,1.1>>).
+
+=== Planned illustrations
+
+These figures and captures are planned for the sections that mark them:
+
+* the CMDB model per application context (Kubernetes, Docker host, host-resident), drawn in draw.io beside this document and exported to `images/`;
+* ServiceNow service maps before and after the host-tag remedy;
+* Dynatrace entity views showing the tags and the annotation-stamped attribute on telemetry;
+* the queue model, beside a Dynatrace trace from publisher to consumer.
+
+== References
+
+. Key Words for Authoring Standards, meta-standards (`keywords-for-standards.md`).
+. Technical Policies and Guidelines for TPGs, meta-standards (`tpgs-for-tpgs.md`).
+. Technical Policies and Guidelines for Architecture Patterns, meta-standards (`tpgs-for-archiecture-standards.md`).
+. https://www.servicenow.com/community/common-service-data-model/csdm-5-finally-get-the-csdm-5-white-paper-here/ta-p/3254967[CSDM 5 white paper], ServiceNow, May 2025.
+. https://www.servicenow.com/docs/r/zS6yb8e~gR8BPjeviYdV9g/YO9~nS73A2CUXGgC7Mjz6g[CSDM data domains], ServiceNow Docs.
+. https://www.servicenow.com/community/common-service-data-model-forum/csdm-v4-to-v5-what-s-changed-for-the-technical-and-business/m-p/3362390[CSDM v4 to v5: what's changed], ServiceNow Community.
+. link:../../specifications/docs/Dynatrace.tpg.md[Dynatrace TPG]: partitioning, entity binding, event identity.
+. link:../../specifications/servicenow/docs/Log_to_Incident/Observability%20-%20Service%20Management%20Documentation.tpg.md[Observability – Service Management Documentation TPG]: figure, table and listing conventions used here.
+. link:../../specifications/servicenow/docs/DT_SN_Specification_Guide.md[Dynatrace–ServiceNow Specification Guide]: service-instance specifications and required labels.
+. link:../../specifications/servicenow/docs/Tag_Based_Service_Mapping.md[Tag-Based Service Mapping]: tag categories and traversal.
+. link:../../specifications/servicenow/docs/SN_Tag_Gaps.md[ServiceNow tag gaps]: native and scripted tag ingestion.
+. link:../../specifications/servicenow/docs/DT_SN_Mapping.md[Dynatrace–ServiceNow mapping]: correlation anchors.
+. link:../../specifications/servicenow/docs/Technical_Management_Services.md[Technology management services] and link:../../specifications/servicenow/docs/Business_Service_Offerings.md[business service offerings].
+. link:../../vars/docs/secrets.md[Token scopes and workflow grants] that discovery and the forwarding workflow need.

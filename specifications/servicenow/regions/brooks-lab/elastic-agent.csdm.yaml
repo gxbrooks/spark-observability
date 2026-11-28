@@ -27,7 +27,15 @@ service_instances:
     operational_status: "1"
     service_offering: Elastic Agent - Production
     platform: host
-    service_mapping: tags
+    # Query-based service instance: its members are exactly the Elastic Agent process CI (imported
+    # by the SGC for Dynatrace SaaS). Not tag-based: the base-system traversal rule "Application >
+    # Runs on::Runs > Hardware" (reverse) would add every application on the host. Not the host
+    # either: lab hosts belong to the Linux Servers TMO's Dynamic CI Group.
+    # See docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc (host-resident software).
+    service_mapping: query
+    query:
+      table: cmdb_ci_appl
+      condition: "name=elastic-agent@{host_lower}"
     discover: false
     environment: on-prem
     location: brooks-lab

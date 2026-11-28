@@ -1,0 +1,159 @@
+---
+# Relate each queue to the Kubernetes Deployment CIs (KVA) of the workloads that publish into it, with
+# "Receives data from::Sends data to" (parent = queue, child = publisher Deployment), and remove that
+# relationship from workloads that no longer publish into the queue.
+# Expects collect-rabbitmq-inventory.yml (rmq_bindings) and reconcile-rabbitmq-cis.yml
+# (rmq_queue_sys_ids) facts.
+#
+# Why traces: services publish to an exchange with a routing key, not to a queue, and eShop opens a
+# short-lived channel per publish, so the broker's statistics cannot attribute publishes to a client.
+# OneAgent records every publish as a producer span with the exchange and routing key
+# (messaging.destination.name = "Exchange: <exchange> / RoutingKey: <key>") and the workload
+# (k8s.workload.name). Exchange + routing key are resolved to queues through the broker's bindings
+# (direct: exact key, fanout: every bound queue, topic: AMQP pattern; headers exchanges are skipped).
+# Needs DT_AUTOMATION_PLATFORM_TOKEN with storage:spans:read (vars/docs/secrets.md).
+
+- name: Read publishers from Dynatrace producer spans (last {{ rmq_publisher_lookback }})
+  ansible.builtin.uri:
+    url: "{{ DT_TENANT_URL | regex_replace('/+$', '') }}/platform/storage/query/v1/query:execute"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ DT_AUTOMATION_PLATFORM_TOKEN }}"
+    body_format: json
+    body:
+      query: |
+        fetch spans, from: now()-{{ rmq_publisher_lookback }}
+        | filter span.kind == "producer" and k8s.namespace.name == "{{ rmq_k8s_namespace }}"
+        | filter startsWith(messaging.destination.name, "Exchange: ")
+        | parse messaging.destination.name, "'Exchange: ' LD:exchange ' / RoutingKey: ' LD:routing_key"
+        | summarize publishes = count(), by:{k8s.workload.name, exchange, routing_key}
+      requestTimeoutMilliseconds: 60000
+      maxResultRecords: 5000
+    status_code: [200, 202]
+    return_content: true
+  register: rmq_pub_exec
+  no_log: true
+
+- name: Wait for the span query to finish
+  ansible.builtin.uri:
+    url: "{{ DT_TENANT_URL | regex_replace('/+$', '') }}/platform/storage/query/v1/query:poll?request-token={{ rmq_pub_exec.json.requestToken | urlencode }}"
+    headers:
+      Authorization: "Bearer {{ DT_AUTOMATION_PLATFORM_TOKEN }}"
+    return_content: true
+  register: rmq_pub_poll
+  until: rmq_pub_poll.json.state | default('') in ['SUCCEEDED', 'FAILED']
+  retries: 30
+  delay: 3
+  no_log: true
+  when: rmq_pub_exec.json.state | default('SUCCEEDED') != 'SUCCEEDED'
+
+- name: Record publisher spans
+  ansible.builtin.set_fact:
+    rmq_publisher_records: >-
+      {{ ((rmq_pub_poll.json | default({})).result.records
+          if (rmq_pub_poll.json | default({})).result is defined
+          else rmq_pub_exec.json.result.records) | default([]) }}
+
+- name: Resolve publishers to queues through the broker's bindings
+  ansible.builtin.set_fact:
+    # {queue: [workload, ...]}
+    rmq_queue_publishers: >-
+      {%- set out = {} -%}
+      {%- for r in rmq_publisher_records if r['k8s.workload.name'] -%}
+        {%- set ex = rmq_exchanges | selectattr('name', 'equalto', r.exchange) | first | default({}) -%}
+        {%- for b in rmq_bindings if b.source == r.exchange and b.destination_type == 'queue' -%}
+          {%- set t = ex.type | default('direct') -%}
+          {%- set pattern = '^' ~ (b.routing_key | regex_escape | replace('\\#', '.*') | replace('\\*', '[^.]+')) ~ '$' -%}
+          {%- if (t == 'direct' and b.routing_key == r.routing_key)
+                 or t == 'fanout'
+                 or (t == 'topic' and (r.routing_key is match(pattern))) -%}
+            {%- set _ = out.update({b.destination: ((out.get(b.destination, []) + [r['k8s.workload.name']]) | unique | sort | list)}) -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Show queue publishers
+  ansible.builtin.debug:
+    msg: "publishers (from {{ rmq_publisher_records | length }} span groups): {{ rmq_queue_publishers }}"
+
+- name: Look up relationship type Receives data from::Sends data to
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_rel_type
+    sn_rest_query: "sysparm_query=name={{ 'Receives data from::Sends data to' | urlencode }}&sysparm_fields=sys_id&sysparm_limit=1"
+
+- name: Record publisher relationship type
+  ansible.builtin.set_fact:
+    rmq_pub_rel_type_sys_id: "{{ sn_rest_json.result[0].sys_id }}"
+
+- name: Look up publisher Deployment CIs in namespace {{ rmq_k8s_namespace }}
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_ci_kubernetes_deployment
+    sn_rest_query: >-
+      sysparm_query=namespace={{ rmq_k8s_namespace }}^nameIN{{ (rmq_queue_publishers.values() | flatten | unique | join(',')) | urlencode }}&sysparm_fields=sys_id,name&sysparm_limit=100
+  when: rmq_queue_publishers | length > 0
+
+- name: Index publisher Deployment CIs by name
+  ansible.builtin.set_fact:
+    rmq_pub_deployment_sys_ids: >-
+      {{ dict(sn_rest_json.result | map(attribute='name') | zip(sn_rest_json.result | map(attribute='sys_id')))
+         if rmq_queue_publishers | length > 0 else {} }}
+
+- name: Read existing queue publisher relationships
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_rel_ci
+    sn_rest_query: >-
+      sysparm_query=type={{ rmq_pub_rel_type_sys_id }}^parentIN{{ rmq_queue_sys_ids.values() | join(',') }}&sysparm_fields=sys_id,parent,child&sysparm_limit=500
+
+- name: Compute wanted and existing publisher relationships
+  vars:
+    rmq_pub_wanted: >-
+      {%- set out = [] -%}
+      {%- for q, wls in rmq_queue_publishers.items() if q in rmq_queue_sys_ids -%}
+        {%- for wl in wls if wl in rmq_pub_deployment_sys_ids -%}
+          {%- set _ = out.append(rmq_queue_sys_ids[q] ~ '|' ~ rmq_pub_deployment_sys_ids[wl]) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    rmq_pub_existing: "{{ sn_rest_json.result | default([]) }}"
+  ansible.builtin.set_fact:
+    rmq_pub_rel_create: "{{ rmq_pub_wanted | difference(rmq_pub_existing | map(attribute='parent.value') | zip(rmq_pub_existing | map(attribute='child.value')) | map('join', '|') | list) }}"
+    # Keep relationships when the span query returned nothing (Dynatrace outage, no traffic in the
+    # window): removing every publisher on an empty read would empty the map.
+    rmq_pub_rel_delete: >-
+      {%- set out = [] -%}
+      {%- if rmq_publisher_records | length > 0 -%}
+        {%- for r in rmq_pub_existing if (r.parent.value ~ '|' ~ r.child.value) not in rmq_pub_wanted -%}
+          {%- set _ = out.append(r.sys_id) -%}
+        {%- endfor -%}
+      {%- endif -%}
+      {{ out }}
+    rmq_publishers_without_ci: "{{ rmq_queue_publishers.values() | flatten | unique | difference(rmq_pub_deployment_sys_ids.keys() | list) }}"
+
+- name: Create queue publisher relationships
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-mutate.yml"
+  vars:
+    sn_rest_method: post
+    sn_rest_table: cmdb_rel_ci
+    sn_rest_body:
+      parent: "{{ item.split('|')[0] }}"
+      child: "{{ item.split('|')[1] }}"
+      type: "{{ rmq_pub_rel_type_sys_id }}"
+  loop: "{{ rmq_pub_rel_create }}"
+
+- name: Remove relationships to workloads that no longer publish into the queue
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/delete-cmdb-record.yml"
+  vars:
+    sn_csdm_table: cmdb_rel_ci
+    sn_csdm_ci_sys_id: "{{ item }}"
+    sn_csdm_lookup_name: "queue publisher relationship {{ item }}"
+  loop: "{{ rmq_pub_rel_delete }}"
+
+- name: Show publisher relationship changes
+  ansible.builtin.debug:
+    msg: >-
+      created {{ rmq_pub_rel_create | length }}, removed {{ rmq_pub_rel_delete | length }}
+      {{ ('; publishers with no Deployment CI yet (KVA): ' ~ rmq_publishers_without_ci | join(', ')) if rmq_publishers_without_ci | length > 0 else '' }}

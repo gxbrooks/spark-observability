@@ -74,44 +74,12 @@
       when: containerd_installed.stdout != ""
       ignore_errors: yes
 
-    - name: Check if Docker packages are installed
-      command: dpkg -l | grep -E '^(ii|hi)' | grep -E '(docker|containerd)'
-      register: docker_installed
-      failed_when: false
-      changed_when: false
-
-    - name: Remove Docker packages if present
-      apt:
-        name:
-          - docker.io
-          - docker-ce
-          - docker-ce-cli
-          - containerd.io
-        state: absent
-        purge: yes
-      when: docker_installed.stdout != ""
-      ignore_errors: yes
-
-    - name: Check if system packages are installed
-      command: dpkg -l | grep -E '^(ii|hi)' | grep -E '(apt-transport-https|ca-certificates|curl|gnupg2|software-properties-common|python3-pip|python3-kubernetes)'
-      register: system_packages_installed
-      failed_when: false
-      changed_when: false
-
-    - name: Remove system packages installed for Kubernetes
-      apt:
-        name:
-          - apt-transport-https
-          - ca-certificates
-          - curl
-          - gnupg2
-          - software-properties-common
-          - python3-pip
-          - python3-kubernetes
-        state: absent
-        purge: yes
-      when: system_packages_installed.stdout != ""
-      ignore_errors: yes
+    # Shared packages are NOT removed here. Kubernetes uninstall removes only what Kubernetes owns
+    # (kubelet, kubeadm, kubectl, containerd above). Docker belongs to playbooks/docker/; base
+    # packages (ca-certificates, curl, gnupg2, apt-transport-https, software-properties-common,
+    # python3-pip, python3-kubernetes) are shared with the whole host. On 2026-10-28 purging them
+    # here cascaded through apt and removed Ruby, Asciidoctor, PlantUML, TeX Live, Ansible, Java,
+    # browsers and editors from Lab3.
 
     # === Clean up configuration files ===
     - name: Remove Kubernetes configuration directories

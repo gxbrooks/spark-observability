@@ -1,7 +1,8 @@
 ---
 # Read the broker, its queues and its consumers from the RabbitMQ management API, and map each
 # consumer connection (pod IP) to its Kubernetes workload. Read-only.
-# Sets: rmq_overview, rmq_queues, rmq_host_name, rmq_queue_consumers ({queue: [workload, ...]}).
+# Sets: rmq_overview, rmq_queues, rmq_host_name, rmq_queue_consumers ({queue: [workload, ...]}),
+# rmq_exchanges and rmq_bindings (non-default exchanges and their queue bindings, for publishers).
 
 - name: Read RabbitMQ overview
   ansible.builtin.uri:
@@ -33,6 +34,17 @@
   register: rmq_consumers_resp
   no_log: true
 
+- name: Read RabbitMQ exchanges and bindings
+  ansible.builtin.uri:
+    url: "{{ rmq_mgmt_url }}/api/{{ item }}"
+    user: "{{ eshop.RABBITMQ_USER }}"
+    password: "{{ eshop.RABBITMQ_PASSWORD }}"
+    force_basic_auth: true
+    return_content: true
+  loop: [exchanges, bindings]
+  register: rmq_routing_resp
+  no_log: true
+
 - name: Read pods in namespace {{ rmq_k8s_namespace }}
   ansible.builtin.command: kubectl get pods -n {{ rmq_k8s_namespace }} -o json
   environment: {KUBECONFIG: "{{ eshop_kubeconfig }}"}
@@ -46,6 +58,8 @@
   ansible.builtin.set_fact:
     rmq_overview: "{{ rmq_overview_resp.json }}"
     rmq_queues: "{{ rmq_queues_resp.json | sort(attribute='name') }}"
+    rmq_exchanges: "{{ rmq_routing_resp.results[0].json | rejectattr('name', 'equalto', '') | rejectattr('name', 'match', '^amq\\.') | list }}"
+    rmq_bindings: "{{ rmq_routing_resp.results[1].json | rejectattr('source', 'equalto', '') | list }}"
     rmq_host_name: "{{ rmq_pod_items | selectattr('metadata.labels.app', 'equalto', rmq_k8s_workload) | map(attribute='spec.nodeName') | first }}"
     rmq_queue_consumers: >-
       {%- set out = {} -%}

@@ -63,7 +63,7 @@ FindService.prototype = {
       if (!rec) {
         continue;
       }
-      if (rec.isNewRecord()) {
+      if (!this.isPersisted(rec)) {
         rec.work_notes = note; // saved with the incident insert
         continue;
       }
@@ -73,6 +73,19 @@ FindService.prototype = {
         gr.update();
       }
     }
+  },
+
+  /**
+   * True when rec exists in the database. The incident handler hands the populator an initialized
+   * incident whose isNewRecord() is false although it has not been inserted yet, so isNewRecord()
+   * alone is not enough.
+   */
+  isPersisted: function (rec) {
+    if (!rec || rec.isNewRecord()) {
+      return false;
+    }
+    var probe = new GlideRecord(rec.getTableName());
+    return probe.get(rec.getUniqueValue());
   },
 
   describe: function (gr) {
@@ -150,8 +163,10 @@ FindService.prototype = {
     if (!incident) {
       return;
     }
-    if (incident.isNewRecord()) {
+    if (!this.isPersisted(incident)) {
       // Called from the incident populator before insert: set the fields, the insert saves them.
+      // Never update() here: update() on an unsaved record inserts it, and the incident handler
+      // then inserts it again (two incidents with the same number).
       for (var k in fields) {
         if (fields.hasOwnProperty(k)) {
           incident.setValue(k, fields[k]);

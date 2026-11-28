@@ -89,10 +89,14 @@ never reaches a Lab host.
 | `storage:entities:read` | `fetch dt.entity.*` |
 | `storage:events:read` | `fetch dt.davis.problems` / events (problem checks in tests) |
 | `storage:smartscape:read` | `smartscapeNodes` / `smartscapeEdges` (check what the SGC for Dynatrace SaaS imports) |
+| `storage:spans:read` | `fetch spans`: RabbitMQ discovery relates publisher workloads to queues from producer spans (`discovery/rabbitmq/tasks/relate-queue-publishers.yml`) |
 
 A workflow runs as its **actor** (the owning user), not as this token. The actor needs permission
 to use the Dynatrace ServiceNow app and its connection, and must have granted the Workflows app
-its permissions once (Workflows → Settings → **Authorization settings**). The token also lets
+its permissions once (Workflows app → gear icon → **Authorization settings**; the grant is per user,
+not per workflow). The brooks-lab problem workflow needs `app-engine:apps:run`,
+`app-engine:functions:run`, `app-settings:objects:read`, `storage:buckets:read`,
+`storage:events:read` and `storage:spans:read` (its queue-publisher lookup). The token also lets
 `servicenow/tasks/dt-problem-notifications.yml` and `servicenow/sn_active_instance.py` read and
 switch the workflow trigger; it is exposed to the `dynatrace-ansible` context for that.
 

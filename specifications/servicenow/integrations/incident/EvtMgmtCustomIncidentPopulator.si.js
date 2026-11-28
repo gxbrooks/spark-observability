@@ -139,3 +139,109 @@ EvtMgmtCustomIncidentPopulator.resolveService = function (alert, task) {
     gs.error('EvtMgmtCustomIncidentPopulator.resolveService: ' + e);
   }
 };
+
+/**
+ * Queue traffic note for an incident on a RabbitMQ queue: who feeds and who drains the queue, so a
+ * backlog can be traced to the workloads loading it. Called by the incident-queue-traffic business
+ * rule (async, after insert); the incident handler rewrites the description after the populator, so
+ * the note goes to work_notes instead.
+ *   - publishers: CMDB "Receives data from::Sends data to" children of the queue (RabbitMQ discovery,
+ *     from Dynatrace producer spans resolved through the broker's bindings);
+ *   - consumers: CMDB "Depends on::Used by" parents of the queue (RabbitMQ discovery, live consumers);
+ *   - publish counts of the last 30 minutes per publisher and routing key, from the Dynatrace
+ *     workflow's queue_publishers step (alert additional_info queue_publishers_json), narrowed to the
+ *     queue's publishers.
+ *     Only routing keys bound to the queue count (cmdb_key_value rabbitmq.binding/<exchange>/<key>,
+ *     written by RabbitMQ discovery).
+ * @param queueId sys_id of the cmdb_ci_appl_rabbitmq_queue
+ * @param alert   em_alert GlideRecord (may be null: no counts then)
+ * @return note text, or '' when queueId is not a queue
+ */
+EvtMgmtCustomIncidentPopulator.queueTrafficNote = function (queueId, alert) {
+  try {
+    var queue = new GlideRecord('cmdb_ci_appl_rabbitmq_queue');
+    if (!queueId || !queue.get(queueId)) {
+      return '';
+    }
+    var related = function (field, otherField, typeName) {
+      var names = [];
+      var rel = new GlideRecord('cmdb_rel_ci');
+      rel.addQuery(field, queueId);
+      rel.addQuery('type.name', typeName);
+      rel.query();
+      while (rel.next()) {
+        names.push(rel[otherField].name.toString());
+      }
+      return names.sort();
+    };
+    var publishers = related('parent', 'child', 'Receives data from::Sends data to');
+    var consumers = related('child', 'parent', 'Depends on::Used by');
+
+    var rows = [];
+    if (alert) {
+      try {
+        var info = JSON.parse(alert.additional_info.toString() || '{}');
+        var raw = info.queue_publishers_json;
+        rows = typeof raw === 'string' ? JSON.parse(raw) : raw || [];
+      } catch (eRows) {
+        rows = [];
+      }
+    }
+    // Bindings recorded by RabbitMQ discovery: rabbitmq.binding/<exchange>/<routing key>. Count only
+    // publishes routed to this queue; without recorded bindings, count all of a publisher's publishes.
+    var bound = {};
+    var nBound = 0;
+    var kv = new GlideRecord('cmdb_key_value');
+    kv.addQuery('configuration_item', queueId);
+    kv.addQuery('key', 'STARTSWITH', 'rabbitmq.binding/');
+    kv.query();
+    while (kv.next()) {
+      bound[kv.key.toString().substring('rabbitmq.binding/'.length)] = true;
+      nBound++;
+    }
+    var counts = {};
+    var order = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (publishers.indexOf(r.workload) < 0) {
+        continue;
+      }
+      if (nBound && !bound[r.exchange + '/' + r.routing_key]) {
+        continue;
+      }
+      if (!counts[r.workload]) {
+        counts[r.workload] = { total: 0, keys: [] };
+        order.push(r.workload);
+      }
+      counts[r.workload].total += parseInt(r.publishes, 10) || 0;
+      counts[r.workload].keys.push(r.routing_key + ' ' + r.publishes);
+    }
+
+    var lines = ['Queue traffic: ' + queue.name];
+    lines.push(
+      'Publishers (CMDB, from Dynatrace traces): ' +
+        (publishers.length ? publishers.join(', ') : 'none recorded')
+    );
+    for (var j = 0; j < order.length; j++) {
+      var w = order[j];
+      lines.push('  ' + w + ': ' + counts[w].total + ' publishes in the last 30 min (' + counts[w].keys.join('; ') + ')');
+    }
+    if (rows.length && !order.length) {
+      lines.push('  None of these published to this queue in the last 30 min.');
+    }
+    if (rows.length && !nBound) {
+      lines.push('  (Counts are all of each publisher\'s publishes: no bindings recorded on the queue CI.)');
+    }
+    if (!rows.length) {
+      lines.push('  (No publish counts: the alert carries no queue_publishers_json.)');
+    }
+    lines.push(
+      'Consumers (CMDB, from the broker): ' +
+        (consumers.length ? consumers.join(', ') : 'none — the queue has no consumer')
+    );
+    return lines.join('\n');
+  } catch (e) {
+    gs.error('EvtMgmtCustomIncidentPopulator.queueTrafficNote: ' + e);
+    return '';
+  }
+};

@@ -1,0 +1,12 @@
+{
+  "name": "incident-queue-traffic",
+  "active": "true",
+  "collection": "incident",
+  "advanced": "true",
+  "when": "async_always",
+  "action_insert": "true",
+  "action_update": "false",
+  "order": "300",
+  "filter_condition": "cmdb_ci.sys_class_name=cmdb_ci_appl_rabbitmq_queue",
+  "description": "brooks-lab: an incident on a RabbitMQ queue gets a work note with the queue's publishers (CMDB, from Dynatrace traces) and their publish counts of the last 30 minutes (Dynatrace workflow), and its consumers. See docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc (tracking down what is loading a queue)."
+}

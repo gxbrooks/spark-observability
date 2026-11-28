@@ -20,5 +20,6 @@ This directory holds **repository-wide** documentation: concepts and runbooks th
 | [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | Project summary, setup, Spark/Kubernetes playbooks. |
 | [File_System_Architecture.md](File_System_Architecture.md) | DevOps vs Ops paths, NFS, Docker/K8s mounts. |
 | [Application_Locations.md](Application_Locations.md) | Where tools and UIs live (URLs, venv, CLI). |
+| [Modeling_Best_Practices.adoc](Modeling_Best_Practices/Modeling_Best_Practices.adoc) | **TPG: modeling services, tags, CSDM and queues across Dynatrace and ServiceNow** (environment-independent; HTML/PDF beside it). |
 
 If a document applies to only one subsystem, prefer adding or linking from the **`*/docs/`** folder for that subsystem so global `docs/` stays navigable.

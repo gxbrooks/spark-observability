@@ -1,7 +1,19 @@
 ---
-# Sync the servicenow.com/service-instance label from CSDM host service instances
-# onto linux_server CIs.
-# Input: sn_host_csdm_entry { spec, host }, sn_host_csdm_spec (loaded yaml)
+# Keep the servicenow.com/service-instance tag of one host-platform service instance where it
+# belongs, by the instance's service_mapping:
+#
+#   query (recommended for software installed on a host): the service instance is query-based
+#     (sn-sync creates cmdb_ci_query_based_service from the spec's `query`), so ServiceNow needs no
+#     tag. Any servicenow.com/service-instance row with this value is removed, wherever an earlier
+#     version wrote it (host server CI, process CI).
+#   tags: the tag goes on the software's own CI (spec `ci: {table, name}`), never on the host's
+#     server CI, and a copy on the host is removed. Note that the base-system tag-based traversal
+#     rule "Application > Runs on::Runs > Hardware" (reverse) still adds every application on the
+#     host, which is why host-resident software should use `query`.
+#
+# See docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc (host-resident software and the
+# anti-pattern "Application tag on a host").
+# Input: sn_host_csdm_entry { spec, host }
 
 - name: Build servicenow.com labels from explicit service instance specification
   ansible.builtin.include_tasks: ../../../tasks/build-servicenow-workload-labels.yml
@@ -9,25 +21,98 @@
     sn_as_spec: "{{ sn_host_csdm_entry.spec }}"
     sn_as_host: "{{ sn_host_csdm_entry.host | default('') }}"
 
-- name: Map inventory host {{ sn_host_csdm_entry.host }} to CMDB linux server name
+- name: Resolve mapping, software CI and host names for {{ sn_as_identifier }}
   ansible.builtin.set_fact:
+    sn_host_mapping: "{{ sn_host_csdm_entry.spec.service_mapping | default('tags') }}"
+    sn_host_tag_value: "{{ sn_servicenow_workload_labels['servicenow.com/service-instance'] }}"
     sn_host_cmdb_name: "{{ sn_host_csdm_entry.host | lower }}"
+    sn_host_sw_table: "{{ sn_host_csdm_entry.spec.ci.table | default('cmdb_ci_appl') }}"
+    sn_host_sw_name: >-
+      {{ (sn_host_csdm_entry.spec.ci.name | default(''))
+         | replace('{host}', sn_host_csdm_entry.host | default(''))
+         | replace('{host_lower}', (sn_host_csdm_entry.host | default('')) | lower) }}
 
-- name: Look up linux server CI for {{ sn_host_cmdb_name }}
+# --- service_mapping: query -- remove every tag row with this value --------------------------
+
+- name: Find tag rows for query-based service instance {{ sn_as_identifier }}
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_key_value
+    sn_rest_query: >-
+      sysparm_query=key=servicenow.com/service-instance^value={{ sn_host_tag_value | urlencode }}&sysparm_fields=sys_id,configuration_item&sysparm_limit=50
+  when: sn_host_mapping == 'query'
+
+- name: Remove tag rows of query-based service instance {{ sn_as_identifier }}
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/delete-cmdb-record.yml"
+  vars:
+    sn_csdm_table: cmdb_key_value
+    sn_csdm_ci_sys_id: "{{ item.sys_id }}"
+    sn_csdm_lookup_name: "servicenow.com/service-instance={{ sn_host_tag_value }} (query-based, no tag needed)"
+  loop: "{{ sn_rest_json.result | default([]) if sn_host_mapping == 'query' else [] }}"
+
+# --- service_mapping: tags -- tag the software's CI, never the host ----------------------------
+
+- name: Require a software CI for tag-mapped host service instance {{ sn_as_identifier }}
+  ansible.builtin.assert:
+    that: sn_host_sw_name | length > 0
+    fail_msg: >-
+      {{ sn_as_identifier }}: platform host service instances with service_mapping: tags need
+      `ci: {table, name}` naming the process/application CI to tag (prefer service_mapping: query).
+    quiet: true
+  when: sn_host_mapping == 'tags'
+
+- name: Look up software CI {{ sn_host_sw_name }}
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: "{{ sn_host_sw_table }}"
+    sn_rest_query: >-
+      sysparm_query=name={{ sn_host_sw_name | urlencode }}&sysparm_fields=sys_id,name&sysparm_limit=1
+  when: sn_host_mapping == 'tags'
+
+- name: Record software CI
+  ansible.builtin.set_fact:
+    sn_host_sw_ci: "{{ (sn_rest_json.result | default([]) | first | default({})) if sn_host_mapping == 'tags' else {} }}"
+
+- name: Report missing software CI
+  ansible.builtin.debug:
+    msg: >-
+      {{ sn_host_sw_table }} '{{ sn_host_sw_name }}' not found (the SGC import creates it) —
+      skip tag sync for {{ sn_as_identifier }}.
+  when: sn_host_mapping == 'tags' and sn_host_sw_ci | length == 0
+
+- name: Upsert servicenow.com labels on {{ sn_host_sw_name }}
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sync-cmdb-kv-labels.yml"
+  vars:
+    sn_kv_ci_sys_id: "{{ sn_host_sw_ci.sys_id }}"
+    sn_kv_labels: "{{ sn_servicenow_workload_labels }}"
+  when: sn_host_mapping == 'tags' and sn_host_sw_ci | length > 0
+
+- name: Look up the host CI {{ sn_host_cmdb_name }}
   ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
   vars:
     sn_rest_table: cmdb_ci_linux_server
     sn_rest_query: >-
-      sysparm_query=name={{ sn_host_cmdb_name | urlencode }}&sysparm_fields=sys_id,name&sysparm_limit=1
+      sysparm_query=name={{ sn_host_cmdb_name | urlencode }}&sysparm_fields=sys_id&sysparm_limit=1
+  when: sn_host_mapping == 'tags'
 
-- name: Skip host tag sync when linux server CI is missing
-  ansible.builtin.debug:
-    msg: "Linux server CI '{{ sn_host_cmdb_name }}' not found — skip host tag sync."
-  when: sn_rest_json.result | default([]) | length == 0
+- name: Record the host CI
+  ansible.builtin.set_fact:
+    sn_host_ci_sys_id: >-
+      {{ ((sn_rest_json.result | default([]) | first | default({})).sys_id | default(''))
+         if sn_host_mapping == 'tags' else '' }}
 
-- name: Upsert host servicenow.com labels for {{ sn_as_identifier }}
-  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sync-cmdb-kv-labels.yml"
+- name: Find this service instance's tag on the host CI
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
   vars:
-    sn_kv_ci_sys_id: "{{ sn_rest_json.result[0].sys_id }}"
-    sn_kv_labels: "{{ sn_servicenow_workload_labels }}"
-  when: sn_rest_json.result | default([]) | length > 0
+    sn_rest_table: cmdb_key_value
+    sn_rest_query: >-
+      sysparm_query=configuration_item={{ sn_host_ci_sys_id }}^key=servicenow.com/service-instance^value={{ sn_host_tag_value | urlencode }}&sysparm_fields=sys_id&sysparm_limit=10
+  when: sn_host_ci_sys_id | length > 0
+
+- name: Remove the service-instance tag from the host CI
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/delete-cmdb-record.yml"
+  vars:
+    sn_csdm_table: cmdb_key_value
+    sn_csdm_ci_sys_id: "{{ item.sys_id }}"
+    sn_csdm_lookup_name: "servicenow.com/service-instance on {{ sn_host_cmdb_name }}"
+  loop: "{{ (sn_rest_json.result | default([])) if sn_host_ci_sys_id | length > 0 else [] }}"

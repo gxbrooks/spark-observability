@@ -108,7 +108,7 @@ services:
       CA_CERT: ${CA_CERT}
       TZ: ${TZ}
       # OneAgent process-group tag (matches CSDM service instance display name).
-      DT_TAGS: "[servicenow.com/service-instance]Elasticsearch"    
+      DT_TAGS: "servicenow.com/service-instance=Elasticsearch"    
     # 4g was also too tight: confirmed live via `docker stats` sitting at
     # 3.8GiB/4GiB (94.9%) continuously, with the JVM's auto-sized heap (~50%
     # of container memory) permanently pinning the parent circuit breaker
@@ -210,7 +210,7 @@ services:
       SERVER_PUBLICBASEURL: "http://${KB_HOST}:${KB_PORT}"
       NODE_OPTIONS: "--max-old-space-size=1536"
       TZ: ${TZ}
-      DT_TAGS: "[servicenow.com/service-instance]Kibana"    
+      DT_TAGS: "servicenow.com/service-instance=Kibana"    
     mem_limit: 2147483648
     logging: *default-logging
     depends_on:
@@ -262,7 +262,7 @@ services:
       # Grafana should not need the CA cert
       CA_CERT: "${CA_CERT}"
       TZ: ${TZ}
-      DT_TAGS: "[servicenow.com/service-instance]Grafana"
+      DT_TAGS: "servicenow.com/service-instance=Grafana"
     deploy:
         resources:
           limits:
@@ -341,7 +341,7 @@ services:
       ES_PASSWORD: "${ES_PASSWORD}"
       CA_CERT: ${CA_CERT}
       DT_INGEST_TOKEN: "${DT_INGEST_TOKEN}"
-      DT_TAGS: "[servicenow.com/service-instance]OpenTelemetry Collector"
+      DT_TAGS: "servicenow.com/service-instance=OpenTelemetry-Collector"
     deploy:
       resources:
         limits:
@@ -440,7 +440,7 @@ services:
       KUBERNETES_API_SERVER: "${KUBERNETES_API_SERVER}"
       CA_CERT: ${CA_CERT}
       TZ: ${TZ}
-      DT_TAGS: "[servicenow.com/service-instance]Prometheus"
+      DT_TAGS: "servicenow.com/service-instance=Prometheus"
     deploy:
       resources:
         limits:
@@ -482,7 +482,7 @@ services:
       ES_PASSWORD: "${ES_PASSWORD}"
       CA_CERT: ${CA_CERT}
       TZ: ${TZ}
-      DT_TAGS: "[servicenow.com/service-instance]Grafana Tempo"
+      DT_TAGS: "servicenow.com/service-instance=Grafana-Tempo"
     deploy:
       resources:
         limits:
@@ -539,7 +539,7 @@ services:
       # TODO: environment variables to include time zone. 
       TZ: ${TZ}
       LS_JAVA_OPTS: "-Xms1g -Xmx1500m"
-      DT_TAGS: "[servicenow.com/service-instance]Logstash"
+      DT_TAGS: "servicenow.com/service-instance=Logstash"
     restart: unless-stopped
     deploy:
       resources:

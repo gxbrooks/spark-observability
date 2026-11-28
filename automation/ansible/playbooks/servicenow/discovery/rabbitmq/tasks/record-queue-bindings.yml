@@ -1,0 +1,59 @@
+---
+# Record each queue's bindings on its CI as cmdb_key_value rows, one per binding:
+#   key   rabbitmq.binding/<exchange>/<routing key>   value bound
+# (cmdb_key_value.value holds 254 characters, too few for a list). The queue incident note
+# (EvtMgmtCustomIncidentPopulator.queueTrafficNote) counts only publishes whose exchange and routing
+# key match one of these rows, so a publisher that also feeds other queues is not over-counted.
+# Rows for bindings that no longer exist are removed. Expects rmq_bindings and rmq_queue_sys_ids.
+
+- name: Compute wanted binding rows
+  ansible.builtin.set_fact:
+    rmq_binding_rows: >-
+      {%- set out = [] -%}
+      {%- for b in rmq_bindings if b.destination_type == 'queue' and b.destination in rmq_queue_sys_ids -%}
+        {%- set _ = out.append({'ci': rmq_queue_sys_ids[b.destination],
+                                'key': 'rabbitmq.binding/' ~ b.source ~ '/' ~ b.routing_key}) -%}
+      {%- endfor -%}
+      {{ out | unique | list }}
+
+- name: Read existing binding rows
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_key_value
+    sn_rest_query: >-
+      sysparm_query=configuration_itemIN{{ rmq_queue_sys_ids.values() | join(',') }}^keySTARTSWITHrabbitmq.binding/&sysparm_fields=sys_id,configuration_item,key&sysparm_limit=1000
+
+- name: Compute binding rows to create and remove
+  vars:
+    rmq_binding_wanted: "{{ rmq_binding_rows | map(attribute='ci') | zip(rmq_binding_rows | map(attribute='key')) | map('join', '|') | list }}"
+    rmq_binding_existing: "{{ sn_rest_json.result | default([]) }}"
+  ansible.builtin.set_fact:
+    rmq_binding_create: >-
+      {{ rmq_binding_wanted | difference(rmq_binding_existing | map(attribute='configuration_item.value')
+           | zip(rmq_binding_existing | map(attribute='key')) | map('join', '|') | list) }}
+    rmq_binding_delete: >-
+      {%- set out = [] -%}
+      {%- for r in rmq_binding_existing if (r.configuration_item.value ~ '|' ~ r.key) not in rmq_binding_wanted -%}
+        {%- set _ = out.append(r.sys_id) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Create binding rows
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/ensure-cmdb-key-value.yml"
+  vars:
+    sn_kv_ci_sys_id: "{{ item.split('|')[0] }}"
+    sn_kv_key: "{{ item.split('|', 1)[1] }}"
+    sn_kv_value: bound
+  loop: "{{ rmq_binding_create }}"
+
+- name: Remove rows for bindings that no longer exist
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/delete-cmdb-record.yml"
+  vars:
+    sn_csdm_table: cmdb_key_value
+    sn_csdm_ci_sys_id: "{{ item }}"
+    sn_csdm_lookup_name: "queue binding row {{ item }}"
+  loop: "{{ rmq_binding_delete }}"
+
+- name: Show binding row changes
+  ansible.builtin.debug:
+    msg: "bindings: {{ rmq_binding_rows | length }} wanted, created {{ rmq_binding_create | length }}, removed {{ rmq_binding_delete | length }}"
