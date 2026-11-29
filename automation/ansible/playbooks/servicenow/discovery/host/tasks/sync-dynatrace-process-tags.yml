@@ -1,0 +1,118 @@
+---
+# Copy servicenow.com/* tags from Dynatrace process nodes onto their ServiceNow process CIs.
+#
+# Why: the SGC for Dynatrace SaaS (sn_dynatrace_saas 1.2.0) fetches `tags` for PROCESS nodes, but
+# builds host process CIs through DynatraceSaaSADMProcessor, which ignores them; only its Kubernetes
+# feeds write tags to cmdb_key_value. Host-resident software (agents, daemons, monoliths) therefore
+# arrives in the CMDB without the service-instance tag set by DT_TAGS.
+#
+# How: Smartscape PROCESS nodes with servicenow.com/* tags (DQL, DT_AUTOMATION_PLATFORM_TOKEN with
+# storage:smartscape:read) -> the CI whose sys_object_source (name "SGO-Dynatrace SaaS") id ends
+# "|||<PROCESS id>" -> cmdb_key_value rows. Rows for servicenow.com/* keys that Dynatrace no longer
+# reports on that CI are removed. Converges; a failed or empty read changes nothing.
+
+- name: Read servicenow.com tags of Dynatrace process nodes
+  ansible.builtin.uri:
+    url: "{{ DT_TENANT_URL | regex_replace('/+$', '') }}/platform/storage/query/v1/query:execute"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ DT_AUTOMATION_PLATFORM_TOKEN }}"
+    body_format: json
+    body:
+      query: |
+        smartscapeNodes PROCESS
+        | fields id, tags
+        | filter contains(toString(tags), "servicenow.com/")
+      requestTimeoutMilliseconds: 60000
+      maxResultRecords: 10000
+    status_code: [200, 202]
+    return_content: true
+  register: dt_proc_tags_exec
+  no_log: true
+
+- name: Wait for the process tag query
+  ansible.builtin.uri:
+    url: "{{ DT_TENANT_URL | regex_replace('/+$', '') }}/platform/storage/query/v1/query:poll?request-token={{ dt_proc_tags_exec.json.requestToken | urlencode }}"
+    headers:
+      Authorization: "Bearer {{ DT_AUTOMATION_PLATFORM_TOKEN }}"
+    return_content: true
+  register: dt_proc_tags_poll
+  until: dt_proc_tags_poll.json.state | default('') in ['SUCCEEDED', 'FAILED']
+  retries: 30
+  delay: 3
+  no_log: true
+  when: dt_proc_tags_exec.json.state | default('SUCCEEDED') != 'SUCCEEDED'
+
+- name: Keep only servicenow.com tags
+  vars:
+    dt_proc_records: >-
+      {{ ((dt_proc_tags_poll.json | default({})).result.records
+          if (dt_proc_tags_poll.json | default({})).result is defined
+          else dt_proc_tags_exec.json.result.records) | default([]) }}
+  ansible.builtin.set_fact:
+    # {PROCESS id: {servicenow.com/...: value}}
+    dt_proc_sn_tags: >-
+      {%- set out = {} -%}
+      {%- for r in dt_proc_records -%}
+        {%- set t = (r.tags | default({})) | dict2items | selectattr('key', 'match', '^servicenow\.com/') | list -%}
+        {%- if t | length > 0 -%}{%- set _ = out.update({r.id: (t | items2dict)}) -%}{%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Map Dynatrace process IDs to ServiceNow CIs (SGO-Dynatrace SaaS object sources)
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: sys_object_source
+    sn_rest_query: >-
+      sysparm_query={{ 'name=SGO-Dynatrace SaaS^idLIKE|||PROCESS-' | urlencode }}&sysparm_fields=id,target_sys_id&sysparm_limit=10000
+  when: dt_proc_sn_tags | length > 0
+
+- name: Build CI tag sets
+  ansible.builtin.set_fact:
+    # [{ci: sys_id, labels: {key: value}}]
+    dt_proc_ci_tags: >-
+      {%- set out = [] -%}
+      {%- for s in (sn_rest_json.result | default([])) if dt_proc_sn_tags | length > 0 -%}
+        {%- set pid = s.id.split('|||') | last -%}
+        {%- set ci = s.target_sys_id.value if s.target_sys_id is mapping else s.target_sys_id -%}
+        {%- if pid in dt_proc_sn_tags and ci -%}{%- set _ = out.append({'ci': ci, 'labels': dt_proc_sn_tags[pid]}) -%}{%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Upsert servicenow.com tags on process CIs
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sync-cmdb-kv-labels.yml"
+  vars:
+    sn_kv_ci_sys_id: "{{ item.ci }}"
+    sn_kv_labels: "{{ item.labels }}"
+  loop: "{{ dt_proc_ci_tags }}"
+  loop_control:
+    label: "{{ item.ci }} {{ item.labels }}"
+
+- name: Read existing servicenow.com rows on those process CIs
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/sn-rest-get.yml"
+  vars:
+    sn_rest_table: cmdb_key_value
+    sn_rest_query: >-
+      sysparm_query=configuration_itemIN{{ dt_proc_ci_tags | map(attribute='ci') | join(',') }}^keySTARTSWITHservicenow.com/&sysparm_fields=sys_id,configuration_item,key&sysparm_limit=10000
+  when: dt_proc_ci_tags | length > 0
+
+- name: Remove servicenow.com rows Dynatrace no longer reports
+  ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/delete-cmdb-record.yml"
+  vars:
+    sn_csdm_table: cmdb_key_value
+    sn_csdm_ci_sys_id: "{{ item }}"
+    sn_csdm_lookup_name: "stale servicenow.com tag {{ item }}"
+  loop: >-
+    {%- set want = {} -%}
+    {%- for c in dt_proc_ci_tags -%}{%- set _ = want.update({c.ci: c.labels.keys() | list}) -%}{%- endfor -%}
+    {%- set out = [] -%}
+    {%- for r in (sn_rest_json.result | default([])) if dt_proc_ci_tags | length > 0 -%}
+      {%- if r.key not in want.get(r.configuration_item.value, []) -%}{%- set _ = out.append(r.sys_id) -%}{%- endif -%}
+    {%- endfor -%}
+    {{ out }}
+
+- name: Show process tag sync
+  ansible.builtin.debug:
+    msg: >-
+      Dynatrace processes with servicenow.com tags: {{ dt_proc_sn_tags | length }};
+      matched to ServiceNow process CIs: {{ dt_proc_ci_tags | length }}

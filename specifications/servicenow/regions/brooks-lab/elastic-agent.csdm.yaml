@@ -1,49 +1,48 @@
 ---
-# Elastic Agent — CSDM specification
-# Business Application Observability Platform is defined in observability-platform.csdm.yaml
+# Elastic Agent — CSDM specification (infrastructure-facing half of CSDM)
+# Design record: docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc (host-resident agents)
+#
+#   Technology Management Service "Elastic Agent"              (cmdb_ci_service_technical)
+#     └─ parent field ─ TMO "Elastic Agent - Production"       (service_offering, classification=Technical Service)
+#                          └─ Contains::Contained by ─ Dynamic CI Group "Elastic Agents (brooks-lab)"
+#                                                        └─ svc_ci_assoc ─ elastic-agent@<host> (cmdb_ci_appl)
+#
+# The Elastic Agent is a monolithic process on every host, run by the platform team and called by
+# no one, so it is modeled like other host-level infrastructure: one Technical DCG over every agent
+# process CI, not a service instance per host (which would not scale to thousands of hosts).
+# A Technical DCG holds exactly the CIs its query selects; an Application-classified query-based
+# service is recomputed along relationships and picked up whole hosts.
+#
+# History: until 2026-11-28 this was a business service with per-host service instances (first
+# tag-based on the host CI, then query-based). The business service and offering records were
+# reclassed in place to TMS/TMO, so incidents that reference them keep their links.
 
-business_services:
+technical_management_services:
   - name: Elastic Agent
     identifier: elastic-agent
-    short_description: Host metrics and log shipping to Elasticsearch
+    short_description: Host metrics and log shipping to Elasticsearch, one agent process per host
     operational_status: "1"
-    parent_business_application: Observability Platform
     owned_by: gbrooks
     business_criticality: "4 - not critical"
 
-business_service_offerings:
+technical_management_service_offerings:
   - name: Elastic Agent - Production
     identifier: elastic-agent-production
-    short_description: Production offering of Elastic Agent service instances
+    short_description: Production offering of the Elastic Agent on brooks-lab hosts
     operational_status: "1"
-    parent_business_service: Elastic Agent
+    parent_technical_management_service: Elastic Agent
     owned_by: gbrooks
     business_criticality: "4 - not critical"
 
-service_instances:
-  - name: "Elastic Agent ({host})"
-    identifier: "elastic-agent-{host_lower}"
-    short_description: "Elastic Agent on {host} — ships logs and metrics"
+dynamic_ci_groups:
+  - name: Elastic Agents (brooks-lab)
+    identifier: elastic-agents-brooks-lab
+    short_description: Every Elastic Agent process CI (one per host), populated by query
     operational_status: "1"
-    service_offering: Elastic Agent - Production
-    platform: host
-    # Query-based service instance: its members are exactly the Elastic Agent process CI (imported
-    # by the SGC for Dynatrace SaaS). Not tag-based: the base-system traversal rule "Application >
-    # Runs on::Runs > Hardware" (reverse) would add every application on the host. Not the host
-    # either: lab hosts belong to the Linux Servers TMO's Dynamic CI Group.
-    # See docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc (host-resident software).
-    service_mapping: query
-    query:
-      table: cmdb_ci_appl
-      condition: "name=elastic-agent@{host_lower}"
-    discover: false
-    environment: on-prem
-    location: brooks-lab
     owned_by: gbrooks
-    business_criticality: "4 - not critical"
-    depends_on:
-      - Elasticsearch
-      - name: lab3
-        type: nfs_server
-    expand:
-      inventory_group: k8s_nodes
+    # Process CIs are imported by the SGC for Dynatrace SaaS and named "<process>@<host>".
+    # Name pattern rather than a Dynatrace tag: the SaaS connector does not import entity tags into
+    # cmdb_key_value (see docs/Modeling_Best_Practices, "Selecting members: name pattern or tag").
+    table: cmdb_ci_appl
+    condition: nameSTARTSWITHelastic-agent@
+    service_offering: Elastic Agent - Production

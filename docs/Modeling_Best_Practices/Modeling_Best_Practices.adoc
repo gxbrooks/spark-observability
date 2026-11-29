@@ -180,16 +180,22 @@ Each role owns part of the model, and a practice usually needs more than one of 
 3.3. For a containerized application on a Docker or Compose host, the service-instance tag *must* be a container label, and the container *should* set `DT_TAGS` with the same key and value. See <<c-docker,commentary>>.
 
 [#s3-4]
-3.4. For software installed directly on a host (agents, daemons, monolithic applications on virtual machines or bare metal), the service instance *should* be query-based (`cmdb_ci_query_based_service`, classification Application Service), with a query that selects the software's process CI. Where a tag is used anyway, it *must* be placed on the process CI and *must not* be placed on the host's server CI. See <<c-host,commentary>>.
+3.4. A platform agent installed on every host (log shipper, monitoring agent, other daemons) *should* be modeled as a technology management service and offering, with one dynamic CI group classified *Technical Service* that selects every agent process CI. Teams *should not* create a service instance per host. Where a tag is used, it *must* be placed on the process CI and *must not* be placed on the host's server CI. See <<c-host,commentary>>.
 
 [#s3-5]
-3.5. The query of a host-resident service instance *should not* select the host. The host belongs to its technology management offering's dynamic CI group, and host alerts route there.
+3.5. The query of an agent's dynamic CI group *should not* select the host. The host belongs to its own technology management offering's dynamic CI group, and host alerts route there.
+
+[#s3-5b]
+3.5b. A query-based record *should not* be classified *Application Service* when its membership must equal its query. ServiceNow recomputes Application-classified records along relationships, so they collect more CIs than the query selects.
 
 [#s3-5a]
 3.5a. Teams *should not* change the base-system tag-based traversal rules, such as setting `reverse=false` on *Application > Runs on::Runs > Hardware*. The change applies to every tag-based service on the instance, and upgrades may revert or skip it.
 
 [#s3-6]
 3.6. `DT_TAGS` *must* use the form `key=value`. Values *must not* contain spaces, because `DT_TAGS` is a space-separated list.
+
+[#s3-7]
+3.7. A dynamic CI group *may* select members by name pattern or by tag. A platform team *should* prefer a name pattern for agents it runs; application teams *should* prefer tags on their workloads. See <<c-select,commentary>>.
 
 === Event properties
 
@@ -335,7 +341,7 @@ The service-instance children are:
 * `cmdb_ci_service_discovered`: manual or mapped;
 * `cmdb_ci_service_by_tags`: tag-based, for containerized applications (<<c-k8s>>, <<c-docker>>);
 * `cmdb_ci_service_calculated`;
-* `cmdb_ci_query_based_service`: query-based, for host-resident software (<<c-host>>), and as dynamic CI groups under technology management offerings.
+* `cmdb_ci_query_based_service`: query-based; used here only as dynamic CI groups classified *Technical Service* under technology management offerings, including host agents (<<c-host>>).
 
 The next table shows the relationships between those objects. Every relationship points from the service or offering (parent) to what it uses.
 
@@ -408,7 +414,7 @@ The table summarizes where the service-instance tag goes for each kind of applic
 
 |Containerized, Kubernetes |Controller and pod-template label; pod-template annotation |Namespace, node, running pod only
 |Containerized, Docker host |Container label; `DT_TAGS` |Docker host
-|Host-resident (agent, daemon, monolith) |`DT_TAGS` on the process; query-based service instance on the process CI |Server CI; tag-based population
+|Host-resident agent or daemon |`DT_TAGS` on the process; TMS/TMO with a Technical dynamic CI group over the process CIs |Server CI; per-host service instances
 |===
 
 [#c-k8s]
@@ -486,34 +492,43 @@ services:
 The container label may keep the display name, because the CMDB tag category accepts it. `DT_TAGS` must use the sanitized value (statement <<s3-6,3.6>>).
 
 [#c-host]
-==== Software installed on hosts
+==== Agents and daemons installed on hosts
 
-*What.* For agents, daemons and monolithic applications that run as host processes:
+*What.* A platform agent that runs as a process on every host, such as a log shipper or a monitoring agent, is infrastructure:
 
-* Dynatrace: `DT_TAGS` is set on the process, so events can name the service instance.
-* ServiceNow: the service instance is query-based. Its query selects the process CI (for example `cmdb_ci_appl`, as imported from Dynatrace), and its members are exactly what the query selects. ServiceNow needs no tag.
+* one technology management service (TMS) per agent product, for example "Log Shipper";
+* one technology management offering (TMO) per environment, for example "Log Shipper - Production";
+* one dynamic CI group per TMO, classified *Technical Service*, whose query selects every agent process CI;
+* in Dynatrace, `DT_TAGS` on the process, so events can name the agent.
 
-*Where.* Any software whose only CMDB representation besides the host is a process or application CI.
+There is no service instance per host.
+
+*Where.* Monolithic processes that run on every host, that a platform team operates, and that nothing calls, so they have no entry points.
 
 *Why.*
 
-* *Not tag-based.* Tag-based population follows traversal rules. Out of the box, the *Service by Tags* rule *Application > Runs on::Runs > Hardware* has `reverse=true`. From a tagged process it reaches the host, and from the host every other application that runs on it. That rule suits estates that tag servers or virtual machines to mean "everything on these machines". It does not suit host-resident software that shares the host with other services.
-* *Not by changing the rule.* Setting `reverse=false` would fix this one case but change every tag-based service on the instance (statement <<s3-5a,3.5a>>).
-* *Query-based.* A query-based service instance does no traversal. Two service instances on the same host then share nothing: neither includes the other's CIs, and no relationship joins them.
-* *Not the host.* The host's home is the technology management offering's dynamic CI group (statement <<s2-4,2.4>>). Service resolution prefers a service instance the CI is a member of, so a host in an application's query would pull every host alert onto that application (statement <<s3-5,3.5>>).
+* *Scale.* A service instance per host means thousands of records to create and keep in step. One query-based group grows by itself as hosts are added.
+* *Exact membership.* A dynamic CI group classified *Technical Service* holds exactly the CIs its query selects; ServiceNow adds nothing by traversal. We observed this on every Technical group.
++
+A query-based record classified *Application Service* behaves differently. ServiceNow builds its membership by following relationships from the selected CI, and through endpoint and host links it collected the host's other applications. One log-shipping agent's service instance reached 260 members: the host and 108 applications on it.
+* *Not tag-based.* Tag-based population follows traversal rules too. Out of the box, the *Service by Tags* rule *Application > Runs on::Runs > Hardware* has `reverse=true`. From a tagged process it reaches the host, and from the host every other application on it. That rule suits estates that tag servers to mean "everything on these machines", not agents that share a host with other services.
+* *Not by changing the rule.* Setting `reverse=false` would change every tag-based service on the instance (statement <<s3-5a,3.5a>>).
+* *Not the host.* The host belongs to its own TMO's dynamic CI group (statement <<s2-4,2.4>>). The agent's group selects only process CIs, so host alerts keep routing to the server team.
+* *Routing.* An alert on an agent process CI resolves through the dynamic CI group to its TMO and TMS. The CI's name and its *Runs on* relationship still identify the host.
 
 *How.*
 
 . Set `DT_TAGS` in the service unit (Specification 5-3).
-. Declare the service instance with `service_mapping: query` and a query on the process CI (Specification 5-4). The deploy creates `cmdb_ci_query_based_service` with that table and filter. ServiceNow materializes the members into `svc_ci_assoc`.
-. Remove any service-instance tag that an earlier tag-based setup wrote, on the process CI or the host.
-. When converting a formerly tag-based service instance, reclass it in place, which keeps its sys_id and offering relationship. Then remove the links the tag populator left behind: *Use End Point To* links to endpoints, and *Depends on* links to the host. Otherwise they still draw the host's applications on the service map.
+. Declare the TMS, the TMO and the dynamic CI group, with a query on the process class (Specification 5-4).
+. Choose how the query selects members (<<c-select>>).
+. When converting an existing per-host model, reclass the business service and offering in place to TMS and TMO. This keeps their sys_ids, so incidents that reference them keep their links. Then delete the per-host service instances with their relationships and membership rows.
 
-We observed the difference on a log-shipping agent:
+We observed the progression on a log-shipping agent:
 
 * tag on the server CI: 1,098 members;
 * tag on the process CI: 573 members;
-* query-based: 1 member, the agent's own process CI.
+* query-based, classified *Application Service*: 1 member at first, 260 after recomputation;
+* dynamic CI group classified *Technical Service*: exactly the three agent processes.
 
 .systemd drop-in that tags a host process for Dynatrace
 [source,ini]
@@ -525,27 +540,64 @@ We observed the difference on a log-shipping agent:
 Environment="DT_TAGS=servicenow.com/service-instance=Log-Shipper-Host-2"
 ----
 
-.Query-based service-instance specification selecting the process CI
+.Technology management service, offering and dynamic CI group for a host agent
 [source,yaml]
 ----
 # Specification 5-4
-# Key fields: platform, service_mapping, query.table, query.condition
-service_instances:
-  - name: "Log Shipper ({host})"
-    platform: host
-    service_mapping: query
-    query:
-      table: cmdb_ci_appl
-      condition: "name=log-shipper@{host_lower}"   # the process CI only, not the host
+# Key fields: dynamic_ci_groups.table, dynamic_ci_groups.condition, service_offering
+technical_management_services:
+  - name: Log Shipper
+technical_management_service_offerings:
+  - name: Log Shipper - Production
+    parent_technical_management_service: Log Shipper
+dynamic_ci_groups:                      # classified Technical Service: membership = query
+  - name: Log Shippers (production)
+    table: cmdb_ci_appl
+    condition: nameSTARTSWITHlog-shipper@   # every agent process CI, never the host
     service_offering: Log Shipper - Production
-    expand:
-      inventory_group: linux_hosts
 ----
+
+_Open:_ monolithic *business* applications on hosts (not platform agents) still need a service instance per environment. Before recommending a population method for them, verify whether an *Application Service* query-based instance holds its membership once stale endpoint links are gone.
 
 [NOTE]
 ====
-_Planned figure:_ the host, its process CIs connected by *Runs on*, the traversal path that pulls host-resident applications into a tag-based service, and the query-based service instance with its single member. Include a screen capture of the service map before and after the fix.
+_Planned figure:_ the hosts, the agent process CIs connected by *Runs on*, the dynamic CI group over the agent processes, its TMO and TMS, and, for contrast, the traversal path that pulled host applications into a tag-based or Application-classified service. Include screen captures of the group's membership before and after.
 ====
+
+[#c-select]
+==== Selecting members: name pattern or tag
+
+*What.* A dynamic CI group selects members either by a name pattern on the CI (`nameSTARTSWITHlog-shipper@`) or by a tag key/value that the CI carries (`servicenow.com/service-instance=...`).
+
+*Where.* Dynamic CI groups over discovered CIs, especially processes imported from Dynatrace.
+
+*Why.* The table compares the two. Read it for who has to do what, and what breaks.
+
+[cols="1,2,2",options="header"]
+|===
+|Aspect |Name pattern |Tag
+
+|Who sets it |The CMDB administrator, in one place |Every deploying team, in every descriptor
+|Skills |CMDB encoded queries |Dynatrace tagging plus CMDB key/value queries
+|Coverage |All matching CIs, including unmanaged ones |Only software someone tagged
+|Breaks when |A discovery source renames CIs, or names collide |A team forgets the tag, or the tag never reaches the CMDB
+|Dependencies |The connector's naming convention |The connector importing tags
+|Precision |Coarse: one product, all instances |Fine: any grouping the owner chooses
+|===
+
+*Name pattern, in detail.*
+
+* One person owns the rule. This fits the organization when a central platform or CMDB team runs the agents and the groups.
+* It needs no change on the hosts, and it covers agents installed by hand or by other teams.
+* The risk is coupling to the connector's naming (`<process>@<host>` today) and to accidental matches. Anchor the pattern on the process name and the CI class.
+
+*Tag, in detail.*
+
+* The owner of the software declares its identity in the descriptor, which is the single source of truth (statement <<s1-3,1.3>>).
+* It survives renames and supports groupings that names cannot express, such as by environment or team.
+* It needs every team to tag consistently, and the tag must reach the CMDB. The Dynatrace SaaS connector fetches process tags but does not write them to `cmdb_key_value` (<<ap-sgc-process-tags>>), so a sync must fill the gap.
+
+*How.* Use a name pattern for platform agents run by one team, where the name is set by the agent's install, not by people. Use tags for application workloads, where the owning team already writes deployment descriptors and labels (<<c-k8s>>, <<c-docker>>). Where both are available, a name pattern for membership and a tag for confirmation give a check that each catches the other's mistakes.
 
 === Event properties
 
@@ -682,7 +734,7 @@ Exact-key matching suits direct exchanges. _Open:_ topic and fanout bindings are
 
 *Cause.* A synchronization wrote the agent's service-instance tag onto the server CI, because the specification declared the agent as "host platform". Tag-based population and its traversal rules then gathered everything related to the host.
 
-*Remedy.* Make the service instance query-based on the process CI (<<c-host>>), remove the tag from the server CI, and remove the links the tag populator left behind. Moving the tag to the process CI alone is not enough: the base-system traversal rule still climbs to the host and back down to its applications.
+*Remedy.* Model the agent as a technology management service with a Technical dynamic CI group over its process CIs (<<c-host>>), and remove the tag from the server CI. Moving the tag to the process CI alone is not enough: the base-system traversal rule still climbs to the host and back down to its applications.
 
 [#ap-dt-tags-spaces]
 ==== Values with spaces in DT_TAGS
@@ -710,6 +762,15 @@ Exact-key matching suits direct exchanges. _Open:_ topic and fanout bindings are
 *Cause.* Pipelines derive the service instance from pod, workload or process name prefixes, or repeat a name-to-instance map in their own code.
 
 *Remedy.* Read the annotation-stamped attribute (statement <<s4-2,4.2>>), and remove the fallbacks once every workload carries the annotation.
+
+[#ap-sgc-process-tags]
+==== Process tags that never reach the CMDB
+
+*Symptom.* A process carries a tag in Dynatrace (`DT_TAGS`), but its CI in ServiceNow has no key/value. Kubernetes CIs from the same connector do have their labels.
+
+*Cause.* The ServiceNow connector for Dynatrace SaaS fetches tags for every entity type. It builds host process CIs through an application-discovery processor that ignores them, though; only its Kubernetes feeds write `cmdb_key_value`.
+
+*Remedy.* Sync the tags yourself: read `servicenow.com/*` tags from Dynatrace process nodes, match each node to its CI through the connector's object-source key (`<connection>|||PROCESS-<id>`), and write the key/values. Remove rows that Dynatrace no longer reports. Alternatively, select by name pattern (<<c-select>>).
 
 [#ap-orphan-entities]
 ==== Monitored entities outside the service model

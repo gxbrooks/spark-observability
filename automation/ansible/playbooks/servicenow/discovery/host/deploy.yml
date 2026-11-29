@@ -2,7 +2,9 @@
 # Keep servicenow.com/service-instance tags of host-platform service instances where they belong.
 # service_mapping: query (host-resident software, the default here) needs no tag: leftover rows are
 # removed. service_mapping: tags tags the software's own CI (spec `ci`), never the host's server CI.
-# See tasks/sync-one-host-csdm-tags.yml.
+# See tasks/sync-one-host-csdm-tags.yml. It also copies servicenow.com/* tags from Dynatrace process
+# nodes onto their process CIs, which the SGC for Dynatrace SaaS does not import
+# (tasks/sync-dynatrace-process-tags.yml).
 # Usage:
 #   ansible-playbook -i inventory.yml playbooks/servicenow/discovery/host/deploy.yml -e @../vars/secrets.yaml
 
@@ -17,13 +19,16 @@
   gather_facts: false
   vars_files:
     - "{{ project_root }}/vars/contexts/servicenow_ansible_vars.yml"
+    - "{{ project_root }}/vars/contexts/dynatrace_ansible_vars.yml"
     - "{{ playbook_dir }}/../common/vars.yml"
     - "{{ project_root }}/vars/secrets.yaml"
     - "{{ playbook_dir }}/../../common/spec_roots.yml"
   vars:
     sn_region_id: brooks-lab
-    sn_host_csdm_spec_files:
-      - elastic-agent.csdm.yaml
+    # Specs that declare platform: host service instances. None today: Elastic Agent is a
+    # technology management service with a Dynamic CI Group (elastic-agent.csdm.yaml), so it
+    # needs no host tag sync.
+    sn_host_csdm_spec_files: []
   tasks:
     - name: Load host CSDM specifications
       ansible.builtin.include_tasks: tasks/load-host-csdm-spec.yml
@@ -37,6 +42,9 @@
       loop_control:
         loop_var: sn_host_csdm_entry
         label: "{{ sn_host_csdm_entry.spec.identifier | default(sn_host_csdm_entry.spec.name) }} @ {{ sn_host_csdm_entry.host | default('static') }}"
+
+    - name: Copy servicenow.com tags from Dynatrace process nodes to process CIs
+      ansible.builtin.include_tasks: tasks/sync-dynatrace-process-tags.yml
 
     - name: Host tag sync summary
       ansible.builtin.debug:
