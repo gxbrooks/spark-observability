@@ -639,6 +639,7 @@ code {
 <li><a href="#_event_properties_2">5.4. Event properties</a></li>
 <li><a href="#_messaging_and_queues_2">5.5. Messaging and queues</a></li>
 <li><a href="#_anti_patterns_2">5.6. Anti-patterns</a></li>
+<li><a href="#c-traffic">5.7. Traffic-based discovery</a></li>
 </ul>
 </li>
 <li><a href="#_references">6. References</a></li>
@@ -1164,6 +1165,9 @@ class and name before either is touched.</p>
 </div>
 <div id="s4-6-8-3" class="paragraph statement-child">
 <p>4.6.8.3. CMDB administrators <strong>must not</strong> delete an entry point as a by-product; they <strong>must</strong> tell the two apart by class and name first.</p>
+</div>
+<div id="s4-6-9" class="paragraph">
+<p>4.6.9. Discovery engineers <strong>must not</strong> let traffic-based discovery populate a service&#8217;s membership, and <strong>must</strong> hold the instance property <code>sa.traffic_based_discovery.active</code> at <code>false</code>. See <a href="#c-traffic">Commentary 5.7</a>.</p>
 </div>
 </div>
 </div>
@@ -2243,6 +2247,49 @@ before touching it.</p>
 </div>
 </div>
 </div>
+<div class="sect2">
+<h3 id="c-traffic">5.7. Traffic-based discovery</h3>
+<div class="paragraph">
+<p>Traffic-based discovery infers a service&#8217;s membership from the network connections its processes
+are observed to make. It is attractive for the same reason it is wrong: it needs nothing from
+anyone. No label, no descriptor, no decision — the platform watches the sockets and fills the
+service in.</p>
+</div>
+<div class="paragraph">
+<p>What it produces is an observation wearing a decision&#8217;s clothes. A CSDM record says who owns
+something and what degrades when it breaks (<a href="#c-manual-floor">Commentary 5.1.7</a>); a TCP connection says two
+processes exchanged bytes once. The second does not imply the first. A process that resolved a
+hostname, answered a health check, or was scanned has a connection and no relationship.</p>
+</div>
+<div class="paragraph">
+<p>Measured on this instance, one calculated service had taken <strong>254 members</strong> that way. Among them:
+IPv6 link-local and unique-local addresses, a residential ISP&#8217;s reverse-DNS name, a host CI listed
+twice, and an unrelated application&#8217;s pod on the same node. Nothing in that list is something the
+service depends on, and no responder reading the map learns anything from it. The same mechanism
+that filled it will fill it again, so deleting the rows achieves nothing (<a href="#s4-6-8">Statement
+4.6.8</a>) — the fix is the property.</p>
+</div>
+<div class="paragraph">
+<p>It also fails the two tests the rest of this document applies to membership. Membership must be
+bounded (<a href="#s4-6-8-4">Statement 4.6.8.4</a>), and a connection list grows with traffic rather than
+with the estate. Membership must be disjoint enough that a CI reaches one offering
+(<a href="#s4-2-4">Statement 4.2.4</a>), and every process that talks to a shared broker, DNS resolver or
+database acquires it as a member.</p>
+</div>
+<div class="paragraph">
+<p>The alternative is not more discovery but a declared relationship, which every other statement
+here already provides: the service-instance label on the workload (<a href="#s4-3-1">Statement 4.3.1</a>),
+the broker&#8217;s own bindings and trace data for queues (<a href="#s4-5-1">Statement 4.5.1</a>), and the
+<strong>Runs on</strong> edges a connector writes from what it actually observed about containment. Each of
+those has an owner who can be asked why the relationship exists. A connection has none.</p>
+</div>
+<div class="paragraph">
+<p>Hold the property off everywhere rather than per service: the per-service <code>traffic_discovery</code>
+flag is set by populators, so a service created tomorrow arrives with it on. Note that
+<code>sa_analytics.agg.query_network_traffic_correlation_enabled</code> is a different setting — Service
+Mapping analytics rather than membership population — and this statement does not reach it.</p>
+</div>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -2302,7 +2349,7 @@ before touching it.</p>
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-12-06 12:53:17 -0600
+Last updated 2026-12-06 15:58:06 -0600
 </div>
 </div>
 </body>

@@ -24,6 +24,9 @@
     - name: Regenerate service-now context when stale
       ansible.builtin.include_tasks: "{{ sn_discovery_tasks_dir }}/regenerate-context.yml"
 
+    - name: Hold off Service Mapping properties this project does not use
+      ansible.builtin.include_tasks: tasks/ensure-service-mapping-properties.yml
+
     - name: Deploy Service Mapping Operations REST API
       ansible.builtin.include_tasks: tasks/deploy-sm-rest-api.yml
 

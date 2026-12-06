@@ -308,6 +308,50 @@ Define and implement a **repeatable pattern** for storing observability scope on
 
 ---
 
+### Other teams' CIs that alert into our path but reach no Service Offering
+
+**Priority**: Low
+**Status**: Not Started
+**Raised**: 2026-12-06 (RI-01 classes 3 and 4; see `tmp/Residual_Issues.md`)
+
+**Description**:
+Demo1 is shared. A 30-day alert sample found two classes of CI that produce alerts, resolve to
+no offering, and are not ours to model. They are listed here so that a later pass decides
+scope rather than re-discovering them.
+
+**Class 3 — Kubernetes Service / workload CIs with no service membership.** The highest alert
+volume in the window, and all of it the OpenTelemetry demo rather than brooks-lab:
+
+| CI | Alerts (30 d) | Member of |
+| -- | ------------- | --------- |
+| `flagd` | 1,252 | 0 service instances |
+| `frontend` | 79 | 1, with no offering |
+| `frontend-proxy` | 49 | 0 |
+| `checkout` | 9 | 0 |
+| `product-catalog` | 1 | 0 |
+
+**Class 4 — host CIs outside any modelled service.** `braden-zorin-17` (Linux Server),
+`ISD-Grudge-Core-Systems` and `DESKTOP-37MHA5J.corp.simlab.test` (Windows Servers). Other
+teams' machines, discovered on the shared instance.
+
+**The decision, not the fix**: these are not modelling gaps in brooks-lab. The question is
+whether our alert and incident path should see them at all. Options:
+
+1. Scope our alert management and correlation rules to the brooks-lab region, so other teams'
+   CIs never enter our path — consistent with the region boundary the CSDM specifications
+   already draw.
+2. Leave them: they are someone else's to model, and filtering hides a genuine instance-wide
+   signal.
+3. Raise it with the owning teams, since an alert that reaches no offering is a gap on their
+   side too.
+
+**Deliverables**: a recorded decision, and if option 1, the region filter on the alert
+management rule plus a note in the incident README saying what it excludes and why.
+
+**Out of scope**: modelling other teams' services for them.
+
+---
+
 ### Review listing vs figure policy (illustrative config snippets)
 
 **Priority**: Medium  

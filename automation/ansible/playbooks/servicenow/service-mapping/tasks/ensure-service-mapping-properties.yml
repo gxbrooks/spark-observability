@@ -1,0 +1,17 @@
+---
+# Service Mapping properties this project holds off in every instance it feeds.
+#
+# Traffic-based discovery infers service membership from observed network connections rather
+# than from a declared relationship. On Demo1 one calculated service had taken 254 members that
+# way -- IPv6 link-local addresses, a residential ISP DNS name, a host CI twice, an unrelated
+# pod -- none of which the service depends on. The CSDM record is a decision, and a TCP
+# connection is not one. See the Modeling Best Practices TPG, Statement 4.6.9.
+#
+# Representation: specifications/servicenow/integrations/service-mapping/sys_properties_service_mapping.json
+# Idempotent: apply-sys-property.yml reports "no change needed" when the value already matches.
+- name: Apply Service Mapping sys_properties
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../cmdb/tasks/apply-sys-property.yml"
+  loop: "{{ lookup('file', sn_sm_files_dir + '/sys_properties_service_mapping.json') | from_json }}"
+  loop_control:
+    loop_var: sn_sysprop_item
+    label: "{{ sn_sysprop_item.name }}"

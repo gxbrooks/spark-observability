@@ -131,6 +131,23 @@ Dynatrace (OneAgent `lastSeen` on Lab1/2/3 inside the test window).
 - **sgc-problem-notification-payload.json.j2** — a payload fragment that
   gets wrapped into a `builtin:problem.notifications` object by the
   caller; not a complete settings document on its own.
+- **ServiceNow `sys_properties`**, including
+  `sa.traffic_based_discovery.active=false` (Modeling Best Practices
+  Statement 4.6.9) — Ansible-only, because there is no ServiceNow
+  provider in `providers.tf` and no official HashiCorp or ServiceNow
+  one to add. The `http` provider already here cannot own a record: it
+  is a data source, so it can read a property but has no resource to
+  hold the value and no state to detect drift from. The realistic
+  options, if this ever has to be Terraform, are the community
+  `Mastercard/restapi` provider (a generic REST resource with
+  create/read/update/delete, which would model one property per
+  resource) or a `terraform_data` resource shelling out to the same
+  REST call — the second buys nothing Ansible does not already do
+  idempotently. Until a ServiceNow provider is adopted project-wide,
+  instance properties are enforced by
+  `playbooks/servicenow/service-mapping/deploy.yml`, which runs against
+  whichever instance is active and reports "no change needed" when the
+  value already matches.
 - **ServiceNow AMR files** (`em_alert_management_rule_*.json.j2`) —
   provider choice not yet settled; see the project memory for the
   `tylerhatton/terraform-provider-servicenow` vs. generic-REST-provider
