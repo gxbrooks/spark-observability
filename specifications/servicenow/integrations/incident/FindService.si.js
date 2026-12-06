@@ -307,6 +307,7 @@ FindService.prototype = {
   // findServiceInstance(alert, ci)
   //   1. svc_ci_assoc membership (ci_id = ci) in a service instance linked to an offering
   //   2. CI is itself a service instance (cmdb_ci_service_auto, not a Dynamic CI Group)
+  //      AND that instance is linked to an offering -- otherwise it is not an answer
   //   3. resolution patterns, in order (see the TPG, "Mapping CIs to service instances"):
   //        a. queue consumer       -- findConsumingServiceInstance
   //        b. workload controller  -- findControllerServiceInstance
@@ -340,11 +341,22 @@ FindService.prototype = {
         return serviceInstance;
       } else {
         var isInstanceItself = ci.instanceOf('cmdb_ci_service_auto') && !ci.instanceOf('cmdb_ci_query_based_service');
-        if (isInstanceItself) {
+        // Being a service instance is only an answer when the record is CSDM-modelled. A
+        // connector-created calculated service is a cmdb_ci_service_auto descendant and holds
+        // itself as its own member, so without the offering check this branch returned the CI,
+        // the offering lookup then failed, and the resolution patterns below never ran.
+        var modelledItself = isInstanceItself &&
+          this.getOfferingRelationshipsFor(ci.getUniqueValue()).length > 0;
+        if (modelledItself) {
           this.logActivity(alert, 'info', 'serviceInstance',
-            'CI ' + this.describe(ci) + ' is itself a service instance; using it directly.');
+            'CI ' + this.describe(ci) + ' is itself a service instance with an offering; using it directly.');
           return ci;
         } else {
+          if (isInstanceItself) {
+            this.logActivity(alert, 'info', 'serviceInstance',
+              'CI ' + this.describe(ci) + ' is itself a service instance but belongs to no offering, ' +
+              'so it is not an answer on its own; trying the resolution patterns.');
+          }
           var consumerInstance = this.findConsumingServiceInstance(alert, ci);
           if (consumerInstance) {
             return consumerInstance;
