@@ -618,6 +618,7 @@ code {
 <li><a href="#_dynatrace_terms">2.4. Dynatrace terms</a></li>
 <li><a href="#_servicenow_terms">2.5. ServiceNow terms</a></li>
 <li><a href="#_host_resident_software_and_agents">2.6. Host-resident software and agents</a></li>
+<li><a href="#_mapping_cis_to_service_instances">2.7. Mapping CIs to service instances</a></li>
 </ul>
 </li>
 <li><a href="#_roles_and_responsibilities">3. Roles and Responsibilities</a></li>
@@ -941,6 +942,137 @@ class and name before either is touched.</p>
 <p>The agent&#8217;s own identity therefore has two possible carriers, and they differ in who maintains them: the CI <strong>name</strong>, which the install decides and the connector reproduces, and a <strong>tag</strong> in <code>DT_TAGS</code>, which the software engineer sets on every host. Which to prefer is the subject of <a href="#c-select">Commentary 5.3.4</a>.</p>
 </div>
 </div>
+<div class="sect2">
+<h3 id="_mapping_cis_to_service_instances">2.7. Mapping CIs to service instances</h3>
+<div class="paragraph">
+<p>An alert binds to a CI; an incident needs an offering. Between the two sits a question with more
+than one defensible answer, and the number of answers grows every time a discovery source adds a
+relationship type. A Kubernetes pod is contained by a namespace, instantiated by a controller,
+runs on a node, is contained by a cluster, and implements endpoints. Five edges, five different
+services at the far end.</p>
+</div>
+<div class="paragraph">
+<p>The way out is not a better search. It is a short, ordered ladder in which each rung is a
+<strong>resolution pattern</strong> — a single named traversal that someone decided on, rather than a path an
+algorithm found.</p>
+</div>
+<div class="paragraph">
+<p><em>Resolution ladder.</em> The alert&#8217;s CI is tried against each rung in order, and the first rung that
+answers wins; no rung is consulted after one has answered.</p>
+</div>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p><em>Membership.</em> The CI is a member of a modelled service instance (<code>svc_ci_assoc</code>). This is the
+declared answer and always wins, because its owner wrote it (<a href="#s4-1-1">Statement 4.1.1</a>).</p>
+</li>
+<li>
+<p><em>Resolution pattern.</em> One of the named patterns below applies.</p>
+</li>
+<li>
+<p><em>Dynamic CI group.</em> The CI is selected by a group, which resolves to a technology management
+offering (<a href="#s4-3-4">Statement 4.3.4</a>).</p>
+</li>
+<li>
+<p><em>Default.</em> The region&#8217;s configured fallback, so that an incident is never left without a
+service.</p>
+</li>
+</ol>
+</div>
+<div class="paragraph">
+<p><em>Resolution pattern.</em> A traversal from a CI that cannot carry a service-instance tag to a CI that
+can, used to answer the question "which service does an alert on this CI belong to?". A pattern is
+not a graph search. To be one, a traversal must be:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><em>named</em> — it exists because a person decided that a particular CSDM question has a particular
+answer, and it carries that question in its name;</p>
+</li>
+<li>
+<p><em>typed and directed</em> — exactly one relationship type, followed in one direction;</p>
+</li>
+<li>
+<p><em>bounded</em> — a fixed number of edges, known when the pattern is written, never "until something
+matches";</p>
+</li>
+<li>
+<p><em>functional</em> — in the direction it is followed, the edge leads to exactly one CI. This is the
+test that decides whether a traversal may become a pattern at all;</p>
+</li>
+<li>
+<p><em>guarded</em> — it runs only when every rung above it has produced nothing, so it can never
+override a declared membership;</p>
+</li>
+<li>
+<p><em>explainable</em> — it records in the alert&#8217;s work note which pattern fired, and what it passed
+over;</p>
+</li>
+<li>
+<p><em>enumerated</em> — the catalogue below is closed. Adding a pattern is a modelling decision taken
+once and written down, not a branch added to a script.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><em>The functional test.</em> A queue has many publishers and one consumer, so the consumer direction is
+functional and the publisher direction is not: follow the consumer. A pod has exactly one
+controller, so that direction is functional. A node, by contrast, runs every pod scheduled to it —
+one lab node carries thirty-three pods across six namespaces — so from a node the traversal
+reaches many services and answers nothing. A traversal that can return more than one service
+instance is a search wearing a pattern&#8217;s clothes, and the CI at its far end belongs in a
+technology management offering instead (<a href="#s4-3-4">Statement 4.3.4</a>). This is the same test that
+keeps a host out of an application&#8217;s membership (<a href="#s4-6-1">Statement 4.6.1</a>), applied to
+traversal rather than to tagging.</p>
+</div>
+<div class="paragraph">
+<p><a href="#fig-resolution">Figure 5</a> shows the two patterns in the catalogue today.</p>
+</div>
+<div id="fig-resolution" class="imageblock text-center">
+<div class="content">
+<img src="images/fig-resolution.svg" alt="fig resolution" width="1242" height="329">
+</div>
+<div class="title">Figure 5. Two resolution patterns: the queue&#8217;s consumer, and the calculated service&#8217;s controller</div>
+</div>
+<div class="paragraph">
+<p><em>The catalogue.</em></p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 16.6668%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Pattern</th>
+<th class="tableblock halign-left valign-top">Question it answers</th>
+<th class="tableblock halign-left valign-top">Traversal</th>
+<th class="tableblock halign-left valign-top">Reaches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Queue consumer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Which service feels this queue&#8217;s backlog?</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">queue <code>-Depends on::Used by&#8594;</code> consumer workload, consumer side only</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the consumer&#8217;s service instance</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Calculated service controller</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Which service is this observed endpoint part of?</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">calculated service <code>-Runs on::Runs&#8594;</code> pod <code>-Instantiated by&#8594;</code> controller</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the controller&#8217;s service instance</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>More patterns are expected; the ladder is designed for them. What is not expected is a pattern
+that fails the functional test, or one added without being written here.</p>
+</div>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -1048,6 +1180,9 @@ class and name before either is touched.</p>
 </div>
 <div id="s4-2-9-2" class="paragraph statement-child">
 <p>4.2.9.2. Service owners <strong>must not</strong> give a service instance the same name as its business service, its offering or its technology management service.</p>
+</div>
+<div id="s4-2-10" class="paragraph">
+<p>4.2.10. CMDB administrators <strong>must not</strong> add a resolution pattern whose traversal can reach more than one service instance, and <strong>must</strong> record every pattern they do add. See <a href="#_mapping_cis_to_service_instances">Mapping CIs to service instances</a>.</p>
 </div>
 </div>
 <div class="sect2">
@@ -1727,7 +1862,7 @@ derived from the display name (<a href="#c-sanitize">Commentary 5.1.6</a>). Chan
 <p>Why an agent needs a statement at all, rather than being modelled like any other software, is that it breaks the assumption the rest of this TPG rests on. Everywhere else, a piece of software has an owner who writes a descriptor, a stable object to tag, and consumers who depend on it — so it earns a service instance and a business offering. An agent has none of those. It is installed by a package on hosts its own team does not choose, it has no descriptor to carry a label, and nothing calls it, so no business service degrades when one instance stops. Modelled as an application it produces one empty service instance per host and no useful impact; modelled as infrastructure it produces one offering a platform team owns and one group that tracks the fleet. The statement exists because the obvious reading of <a href="#s4-1-1">Statement 4.1.1</a> — tag the software — leads the wrong way here, and the right answer is to group rather than to tag.</p>
 </div>
 <div class="paragraph">
-<p>Scale decides against a service instance per host: thousands of hosts mean thousands of records to create and keep in step, while one query-based group grows by itself as hosts are added. Membership decides the rest. A dynamic CI group classified Technical Service holds exactly the CIs its query selects, and ServiceNow adds nothing by traversal; we observed this on every such group. The alternatives all leak, as <a href="#fig-host">Figure 5</a> shows:</p>
+<p>Scale decides against a service instance per host: thousands of hosts mean thousands of records to create and keep in step, while one query-based group grows by itself as hosts are added. Membership decides the rest. A dynamic CI group classified Technical Service holds exactly the CIs its query selects, and ServiceNow adds nothing by traversal; we observed this on every such group. The alternatives all leak, as <a href="#fig-host">Figure 6</a> shows:</p>
 </div>
 <div class="ulist">
 <ul>
@@ -1749,7 +1884,7 @@ derived from the display name (<a href="#c-sanitize">Commentary 5.1.6</a>). Chan
 <div class="content">
 <img src="images/fig-host.svg" alt="fig host" width="911" height="198">
 </div>
-<div class="title">Figure 5. Why a host agent belongs in a Technical dynamic CI group</div>
+<div class="title">Figure 6. Why a host agent belongs in a Technical dynamic CI group</div>
 </div>
 <div class="paragraph">
 <p>To build the group, start from what discovery already produces. Dynatrace reports one process group for the agent product and one process-group instance per host; the Service Graph Connector writes each instance as an application CI named <code>&lt;process&gt;@&lt;host&gt;</code> (<a href="#fig-agent-entities">Figure 4</a>). Those CIs are the membership the group needs, and they exist before anyone models anything, so the dynamic CI group&#8217;s query is the only thing to author:</p>
@@ -1769,18 +1904,18 @@ derived from the display name (<a href="#c-sanitize">Commentary 5.1.6</a>). Chan
 <p>Declare the technology management service, its offering and the group together, with the group classified <strong>Technical Service</strong> (<a href="#lst-dcg">Listing 4</a>). The classification is not cosmetic: it is what makes membership equal the query (<a href="#s4-3-5">Statement 4.3.5</a>).</p>
 </li>
 <li>
-<p>Check the membership count against the number of hosts that run the agent. A count larger than the host count means the query is selecting something else as well, and <a href="#fig-host">Figure 5</a> shows the usual reason.</p>
+<p>Check the membership count against the number of hosts that run the agent. A count larger than the host count means the query is selecting something else as well, and <a href="#fig-host">Figure 6</a> shows the usual reason.</p>
 </li>
 </ol>
 </div>
 <div class="paragraph">
-<p><a href="#fig-agent-model">Figure 6</a> puts the authored records and the discovered ones side by side, so it is clear how little of this is modelled by hand: three CSDM records and one query, against a membership that discovery maintains.</p>
+<p><a href="#fig-agent-model">Figure 7</a> puts the authored records and the discovered ones side by side, so it is clear how little of this is modelled by hand: three CSDM records and one query, against a membership that discovery maintains.</p>
 </div>
 <div id="fig-agent-model" class="imageblock text-center">
 <div class="content">
 <img src="images/fig-agent-model.svg" alt="fig agent model" width="292" height="586">
 </div>
-<div class="title">Figure 6. Host agent: what is authored once, and what discovery maintains</div>
+<div class="title">Figure 7. Host agent: what is authored once, and what discovery maintains</div>
 </div>
 <div class="paragraph">
 <p>Tag the process in its service unit as well if tags are in use (<a href="#lst-dt-tags">Listing 3</a>), so that a Dynatrace alert can name the agent even where the CI name cannot be matched. When converting an existing per-host model, reclass the business service and offering in place to TMS and TMO. That keeps their sys_ids, so incidents that reference them keep their links. Then delete the per-host service instances with their relationships and membership rows.</p>
@@ -2349,7 +2484,7 @@ Mapping analytics rather than membership population — and this statement does 
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-12-06 15:58:06 -0600
+Last updated 2026-12-06 16:39:47 -0600
 </div>
 </div>
 </body>

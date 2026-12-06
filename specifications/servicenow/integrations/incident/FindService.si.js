@@ -307,7 +307,9 @@ FindService.prototype = {
   // findServiceInstance(alert, ci)
   //   1. svc_ci_assoc membership (ci_id = ci) in a service instance linked to an offering
   //   2. CI is itself a service instance (cmdb_ci_service_auto, not a Dynamic CI Group)
-  //   3. one "Depends on::Used by" hop to the CIs that consume it (findConsumingServiceInstance)
+  //   3. resolution patterns, in order (see the TPG, "Mapping CIs to service instances"):
+  //        a. queue consumer       -- findConsumingServiceInstance
+  //        b. workload controller  -- findControllerServiceInstance
   //   4. the configured default service instance, or null
   // ---------------------------------------------------------------------------
   findServiceInstance: function (alert, ci) {
@@ -347,17 +349,22 @@ FindService.prototype = {
           if (consumerInstance) {
             return consumerInstance;
           }
+          var controllerInstance = this.findControllerServiceInstance(alert, ci);
+          if (controllerInstance) {
+            return controllerInstance;
+          }
           var defaultInstance = this.getDefaultServiceInstance();
           if (defaultInstance) {
             this.logActivity(alert, 'warn', 'serviceInstance',
               'CI ' + this.describe(ci) + ' has no svc_ci_assoc membership in a modelled service instance, ' +
-              'is not itself a service instance and has no consuming one either; using the configured ' +
+              'is not itself a service instance, and neither the consumer nor the controller pattern '+
+              'resolved it; using the configured ' +
               'default service instance ' + this.describe(defaultInstance) + ' instead. This is a CSDM ' +
               'coverage gap worth closing, not a transient miss.');
           } else {
             this.logActivity(alert, 'info', 'serviceInstance',
               'CI ' + this.describe(ci) + ' has no svc_ci_assoc membership in a modelled service instance, ' +
-              'is not itself a service instance, has no consuming one, and no default service instance ' +
+              'is not itself a service instance, no resolution pattern applied, and no default service instance ' +
               'is configured either.');
           }
           return defaultInstance; // may be null: a valid, final answer here.
@@ -470,6 +477,126 @@ FindService.prototype = {
       ' through its consumer ' + this.describe(chosen.consumer) + " ('Depends on::Used by').");
     this.logAlternateTechnicalPath(alert, ci);
     return chosen.instance;
+  },
+
+  // ---------------------------------------------------------------------------
+  // findControllerServiceInstance(alert, ci): the workload-controller resolution pattern.
+  //
+  // Two typed hops, "Runs on::Runs" then "Instantiates::Instantiated by", from a CI that cannot
+  // carry a service-instance tag to the one that does. It is what gives a Dynatrace calculated
+  // service a business offering: the SaaS connector creates one CI per detected endpoint --
+  // "spark-application (/) - SERVICE-2677B2BEED580C1A", "Ordering.API - SERVICE-..." -- relates it
+  // to the runtime CI it was observed on, and relates it to nothing else. 84 of this instance's
+  // 101 connector-created calculated services carry that edge.
+  //
+  //   calculated service  -Runs on::Runs->  pod  -Instantiated by->  controller  -member of->  SI
+  //
+  // Why the controller and not the node: the pattern must be functional in the direction it is
+  // followed (TPG Statement 4.2.10). A pod has exactly one controller, so that hop answers; a node
+  // runs every pod scheduled to it, so from a node the traversal reaches many services and answers
+  // nothing. The node belongs to a technology management offering instead.
+  //
+  // Hop 1 can return more than one runtime CI when a detected service spans several pods. Those
+  // pods normally share a controller, so the composition is functional after the controllers are
+  // deduplicated; when it is not, pickFirstAndLogIfAmbiguous records every candidate in the work
+  // note rather than choosing silently.
+  //
+  // Service-class CIs are skipped on both hops so the pattern never walks into an offering.
+  // ---------------------------------------------------------------------------
+  findControllerServiceInstance: function (alert, ci) {
+    var runtimeCis = this.relatedCis(ci.getUniqueValue(), 'Runs on::Runs', 'child');
+    if (runtimeCis.length === 0) {
+      this.logActivity(alert, 'info', 'controllerServiceInstance',
+        this.describe(ci) + " runs on nothing ('Runs on::Runs'), so the controller pattern does not apply.");
+      return null;
+    }
+
+    var self = this;
+    var controllers = [];
+    var seenController = {};
+    for (var i = 0; i < runtimeCis.length; i++) {
+      var owners = this.relatedCis(runtimeCis[i].getUniqueValue(), 'Instantiates::Instantiated by', 'parent');
+      for (var j = 0; j < owners.length; j++) {
+        var cid = owners[j].getUniqueValue();
+        if (seenController[cid]) {
+          continue;
+        }
+        seenController[cid] = true;
+        controllers.push({ runtime: runtimeCis[i], controller: owners[j] });
+      }
+    }
+    if (controllers.length === 0) {
+      var runtimeNames = [];
+      for (var r = 0; r < runtimeCis.length; r++) {
+        runtimeNames.push(this.describe(runtimeCis[r]));
+      }
+      this.logActivity(alert, 'info', 'controllerServiceInstance',
+        this.describe(ci) + ' runs on ' + runtimeNames.join(', ') +
+        ", and nothing instantiates those, so the controller pattern does not apply.");
+      return null;
+    }
+
+    var candidates = [];
+    for (var c = 0; c < controllers.length; c++) {
+      var instances = this.modelledServiceInstancesHolding(controllers[c].controller.getUniqueValue()).linked;
+      for (var k = 0; k < instances.length; k++) {
+        candidates.push({
+          runtime: controllers[c].runtime,
+          controller: controllers[c].controller,
+          instance: instances[k]
+        });
+      }
+    }
+    if (candidates.length === 0) {
+      var controllerNames = [];
+      for (var n = 0; n < controllers.length; n++) {
+        controllerNames.push(this.describe(controllers[n].controller));
+      }
+      this.logActivity(alert, 'info', 'controllerServiceInstance',
+        'The controllers behind ' + this.describe(ci) + ' belong to no modelled service instance ' +
+        'either: ' + controllerNames.join(', ') + '.');
+      return null;
+    }
+
+    var chosen = this.pickFirstAndLogIfAmbiguous(alert, 'controllerServiceInstance', candidates,
+      function (x) {
+        return self.describe(x.runtime) + ' -> ' + self.describe(x.controller) + ' -> ' + self.describe(x.instance);
+      });
+    this.logActivity(alert, 'info', 'controllerServiceInstance',
+      'Resolved CI ' + this.describe(ci) + ' to service instance ' + this.describe(chosen.instance) +
+      ' through ' + this.describe(chosen.runtime) + " ('Runs on::Runs') and its controller " +
+      this.describe(chosen.controller) + " ('Instantiated by').");
+    this.logAlternateTechnicalPath(alert, ci);
+    return chosen.instance;
+  },
+
+  /**
+   * CIs related to ciSysId by one relationship type, in one direction. `want` names the side of
+   * cmdb_rel_ci to return: 'child' queries parent = ciSysId, 'parent' queries child = ciSysId.
+   * Service-class CIs are dropped so a traversal never walks into an offering. Ordered by
+   * creation so the choice is stable between runs.
+   */
+  relatedCis: function (ciSysId, typeName, want) {
+    var out = [];
+    var seen = {};
+    var rel = new GlideRecord('cmdb_rel_ci');
+    rel.addQuery(want === 'child' ? 'parent' : 'child', ciSysId);
+    rel.addQuery('type.name', typeName);
+    rel.orderBy('sys_created_on');
+    rel.query();
+    while (rel.next()) {
+      var otherId = rel.getValue(want);
+      if (!otherId || seen[otherId]) {
+        continue;
+      }
+      seen[otherId] = true;
+      var other = this.getCi(otherId);
+      if (!other || other.instanceOf('cmdb_ci_service')) {
+        continue;
+      }
+      out.push(other);
+    }
+    return out;
   },
 
   /**

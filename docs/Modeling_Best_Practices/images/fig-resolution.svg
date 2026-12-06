@@ -1,0 +1,115 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg height='248pt' preserveAspectRatio='xMidYMid meet' viewBox='0.00 0.00 934.00 248.00' width='934pt' xmlns:xlink='http://www.w3.org/1999/xlink' xmlns='http://www.w3.org/2000/svg'>
+<g class='graph' id='graph0' transform='scale(1 1) rotate(0) translate(4 244)'>
+<title>resolution</title>
+<polygon fill='white' points='-4,4 -4,-244 930,-244 930,4 -4,4' stroke='transparent'/>
+<g class='cluster' id='clust1'>
+<title>cluster_q</title>
+<path d='M20,-8C20,-8 669,-8 669,-8 675,-8 681,-14 681,-20 681,-20 681,-77 681,-77 681,-83 675,-89 669,-89 669,-89 20,-89 20,-89 14,-89 8,-83 8,-77 8,-77 8,-20 8,-20 8,-14 14,-8 20,-8' fill='none' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='11.00' text-anchor='middle' x='344.5' y='-76.2'>Queue pattern</text>
+</g>
+<g class='cluster' id='clust2'>
+<title>cluster_s</title>
+<path d='M20,-160C20,-160 906,-160 906,-160 912,-160 918,-166 918,-172 918,-172 918,-220 918,-220 918,-226 912,-232 906,-232 906,-232 20,-232 20,-232 14,-232 8,-226 8,-220 8,-220 8,-172 8,-172 8,-166 14,-160 20,-160' fill='none' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='11.00' text-anchor='middle' x='463' y='-219.2'>Calculated service pattern</text>
+</g>
+
+<g class='node' id='node1'>
+<title>q</title>
+<path d='M134,-59C134,-59 28,-59 28,-59 22,-59 16,-53 16,-47 16,-47 16,-35 16,-35 16,-29 22,-23 28,-23 28,-23 134,-23 134,-23 140,-23 146,-29 146,-35 146,-35 146,-47 146,-47 146,-53 140,-59 134,-59' fill='#ffffff' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='81' y='-44'>Queue CI</text>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='81' y='-33'>(alert binds here)</text>
+</g>
+
+<g class='node' id='node2'>
+<title>cw</title>
+<path d='M404,-59C404,-59 298,-59 298,-59 292,-59 286,-53 286,-47 286,-47 286,-35 286,-35 286,-29 292,-23 298,-23 298,-23 404,-23 404,-23 410,-23 416,-29 416,-35 416,-35 416,-47 416,-47 416,-53 410,-59 404,-59' fill='#f2f2f2' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='351' y='-38.5'>Consumer workload</text>
+</g>
+
+<g class='edge' id='edge1'>
+<title>q&#45;&gt;cw</title>
+<path d='M146.19,-41C185.17,-41 235.07,-41 275.74,-41' fill='none' stroke='#555555'/>
+<polygon fill='#555555' points='275.87,-44.5 285.87,-41 275.87,-37.5 275.87,-44.5' stroke='#555555'/>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='216' y='-53.8'> Depends on::Used by</text>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='216' y='-43.8'> (consumer side only)</text>
+</g>
+
+<g class='node' id='node3'>
+<title>qs</title>
+<path d='M661,-59C661,-59 555,-59 555,-59 549,-59 543,-53 543,-47 543,-47 543,-35 543,-35 543,-29 549,-23 555,-23 555,-23 661,-23 661,-23 667,-23 673,-29 673,-35 673,-35 673,-47 673,-47 673,-53 667,-59 661,-59' fill='#e8f4ff' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-38.5'>Service instance</text>
+</g>
+
+<g class='edge' id='edge2'>
+<title>cw&#45;&gt;qs</title>
+<path d='M416.02,-41C451.48,-41 495.75,-41 532.73,-41' fill='none' stroke='#555555'/>
+<polygon fill='#555555' points='532.96,-44.5 542.96,-41 532.96,-37.5 532.96,-44.5' stroke='#555555'/>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='472.5' y='-43.8'> member of</text>
+</g>
+
+<g class='node' id='node4'>
+<title>cs</title>
+<path d='M134,-204C134,-204 28,-204 28,-204 22,-204 16,-198 16,-192 16,-192 16,-180 16,-180 16,-174 22,-168 28,-168 28,-168 134,-168 134,-168 140,-168 146,-174 146,-180 146,-180 146,-192 146,-192 146,-198 140,-204 134,-204' fill='#ffffff' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='81' y='-189'>Calculated service CI</text>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='81' y='-178'>(alert binds here)</text>
+</g>
+
+<g class='node' id='node5'>
+<title>pod</title>
+<path d='M404,-204C404,-204 298,-204 298,-204 292,-204 286,-198 286,-192 286,-192 286,-180 286,-180 286,-174 292,-168 298,-168 298,-168 404,-168 404,-168 410,-168 416,-174 416,-180 416,-180 416,-192 416,-192 416,-198 410,-204 404,-204' fill='#f2f2f2' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='351' y='-183.5'>Pod</text>
+</g>
+
+<g class='edge' id='edge3'>
+<title>cs&#45;&gt;pod</title>
+<path d='M146.19,-186C185.17,-186 235.07,-186 275.74,-186' fill='none' stroke='#555555'/>
+<polygon fill='#555555' points='275.87,-189.5 285.87,-186 275.87,-182.5 275.87,-189.5' stroke='#555555'/>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='216' y='-188.8'> Runs on::Runs</text>
+</g>
+
+<g class='node' id='node6'>
+<title>ctl</title>
+<path d='M669.5,-204C669.5,-204 546.5,-204 546.5,-204 540.5,-204 534.5,-198 534.5,-192 534.5,-192 534.5,-180 534.5,-180 534.5,-174 540.5,-168 546.5,-168 546.5,-168 669.5,-168 669.5,-168 675.5,-168 681.5,-174 681.5,-180 681.5,-180 681.5,-192 681.5,-192 681.5,-198 675.5,-204 669.5,-204' fill='#f2f2f2' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-189'>Controller</text>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-178'>(Deployment / StatefulSet)</text>
+</g>
+
+<g class='edge' id='edge4'>
+<title>pod&#45;&gt;ctl</title>
+<path d='M416.02,-186C448.78,-186 489.05,-186 524.16,-186' fill='none' stroke='#555555'/>
+<polygon fill='#555555' points='524.39,-189.5 534.39,-186 524.39,-182.5 524.39,-189.5' stroke='#555555'/>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='472.5' y='-188.8'> Instantiated by</text>
+</g>
+
+<g class='node' id='node8'>
+<title>nf</title>
+<polygon fill='#fff7e6' points='681,-142.5 529,-142.5 529,-101.5 687,-101.5 687,-136.5 681,-142.5' stroke='#d9a441'/>
+<polyline fill='none' points='681,-142.5 681,-136.5 ' stroke='#d9a441'/>
+<polyline fill='none' points='687,-136.5 681,-136.5 ' stroke='#d9a441'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-130.5'>Node: not a pattern.</text>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-119.5'>One node runs many</text>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='608' y='-108.5'>services &#45;&#45; not functional.</text>
+</g>
+
+<g class='edge' id='edge6'>
+<title>pod&#45;&gt;nf</title>
+<path d='M416.02,-169.93C447.17,-162.11 485.11,-152.59 518.94,-144.1' fill='none' stroke='#d9a441' stroke-dasharray='5,2'/>
+<polygon fill='#d9a441' points='519.98,-147.45 528.83,-141.62 518.28,-140.66 519.98,-147.45' stroke='#d9a441'/>
+<text fill='#d9a441' font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='472.5' y='-165.8'> Runs on</text>
+</g>
+
+<g class='node' id='node7'>
+<title>ss</title>
+<path d='M898,-204C898,-204 792,-204 792,-204 786,-204 780,-198 780,-192 780,-192 780,-180 780,-180 780,-174 786,-168 792,-168 792,-168 898,-168 898,-168 904,-168 910,-174 910,-180 910,-180 910,-192 910,-192 910,-198 904,-204 898,-204' fill='#e8f4ff' stroke='#888888'/>
+<text font-family='Helvetica,sans-Serif' font-size='10.00' text-anchor='middle' x='845' y='-183.5'>Service instance</text>
+</g>
+
+<g class='edge' id='edge5'>
+<title>ctl&#45;&gt;ss</title>
+<path d='M681.75,-186C709.72,-186 741.67,-186 769.78,-186' fill='none' stroke='#555555'/>
+<polygon fill='#555555' points='769.95,-189.5 779.95,-186 769.95,-182.5 769.95,-189.5' stroke='#555555'/>
+<text font-family='Helvetica,sans-Serif' font-size='9.00' text-anchor='middle' x='733.5' y='-188.8'> member of</text>
+</g>
+</g>
+</svg>

@@ -1,0 +1,54 @@
+---
+# Kubernetes Platform — CSDM specification (infrastructure-facing half of CSDM)
+# Design record: docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc
+#   ("Mapping CIs to service instances", Statements 4.2.4, 4.3.4, 4.6.1)
+#
+#   Technology Management Service "Kubernetes Platform"            (cmdb_ci_service_technical)
+#     └─ parent field ─ TMO "Kubernetes Platform - Production"     (service_offering, classification=Technical Service)
+#                          └─ Contains::Contained by ─ Dynamic CI Group "Kubernetes Nodes (brooks-lab)"
+#                                                        └─ svc_ci_assoc ─ lab1, lab2, lab3 (cmdb_ci_kubernetes_node)
+#
+# Why a TMO and not membership of each application's service instance: a node runs whatever is
+# scheduled to it. lab3 carries 33 pods across 6 unrelated namespaces (spark, dynatrace,
+# kube-system, servicenow-kva, monitoring, kube-flannel). Making the node a member of each
+# application's service instance is the host-tag anti-pattern in a new class — unbounded
+# membership (Statement 4.6.8.4) and a CI reaching many offerings (Statement 4.2.4). The
+# traversal from a node is not functional, so it cannot be a resolution pattern either; the node
+# belongs to the platform team's offering, and the pod's Runs on edge still records which node.
+#
+# This is deliberately NOT the same group as Linux Servers (linux-servers.csdm.yaml). lab1..lab3
+# have two CIs each — a cmdb_ci_linux_server and a cmdb_ci_kubernetes_node — bridged by the node's
+# Hosted on::Hosts edge. The machine belongs to the server team; the node belongs to the platform
+# team. Keeping the two groups class-anchored keeps them disjoint (Statement 4.2.4), which is why
+# `lab1` as a Linux Server resolved and `lab1` as a Kubernetes Node did not.
+
+technical_management_services:
+  - name: Kubernetes Platform
+    identifier: kubernetes-platform
+    short_description: Kubernetes cluster infrastructure in the brooks-lab environment
+    operational_status: "1"
+    owned_by: gbrooks
+    business_criticality: "4 - not critical"
+
+technical_management_service_offerings:
+  - name: Kubernetes Platform - Production
+    identifier: kubernetes-platform-production
+    short_description: Production offering of the brooks-lab Kubernetes cluster
+    operational_status: "1"
+    parent_technical_management_service: Kubernetes Platform
+    owned_by: gbrooks
+    business_criticality: "4 - not critical"
+
+dynamic_ci_groups:
+  - name: Kubernetes Nodes (brooks-lab)
+    identifier: kubernetes-nodes-brooks-lab
+    short_description: The brooks-lab cluster's node CIs, populated by query rather than hand-picked membership
+    operational_status: "1"
+    owned_by: gbrooks
+    # Node CIs are imported by the SGC for Dynatrace SaaS with lowercase short names (lab1/lab2/
+    # lab3). Anchored on both the class and the names: the class anchor is what stops the pattern
+    # matching the identically named Linux Server CIs (Statement 4.3.4.3). To add a node, append
+    # it here. Other teams' node CIs on this shared instance (aks-demopool-*) are out of scope.
+    table: cmdb_ci_kubernetes_node
+    condition: nameINlab1,lab2,lab3
+    service_offering: Kubernetes Platform - Production
