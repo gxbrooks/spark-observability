@@ -101,6 +101,75 @@ For production deployments, consider Elastic's best practices:
 
 **Source**: [Elasticsearch Data Tiers](https://www.elastic.co/guide/en/elasticsearch/reference/current/data-tiers.html)
 
+## Coverage
+
+Every data stream in the cluster must carry one of this project's policies. Elasticsearch's
+built-in `logs` and `metrics` templates (priority 100) attach the built-in `logs` / `metrics`
+policies, which **roll over but have no delete phase** — anything left on them grows for the life
+of the cluster. That is how `metrics-kubernetes-default` reached ~460 GB, filled Lab3's root
+filesystem and tainted the node `disk-pressure:NoSchedule`.
+
+| Data stream | Policy | Retention |
+|---|---|---|
+| `metrics-system.cpu-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-system.memory-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-system.network-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-system.diskio-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-system.load-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-system.filesystem-default` | `system-metrics-downsampled` | delete 730d |
+| `metrics-kubernetes-default` | `kubernetes-metrics-downsampled` | delete 730d |
+| `metrics-gpu-default` | `gpu-metrics` | per policy |
+| `logs-spark_gc-default` | `spark-gc-downsampled` | per policy |
+| `logs-elastic_agent-default` | `elastic-agent-logs` | delete 14d |
+| `logs-elastic_agent.filebeat-default` | `elastic-agent-logs` | delete 14d |
+| `logs-elastic_agent.metricbeat-default` | `elastic-agent-logs` | delete 14d |
+| `metrics-elastic_agent.elastic_agent-default` | `elastic-agent-metrics` | delete 14d |
+| `metrics-elastic_agent.filebeat-default` | `elastic-agent-metrics` | delete 14d |
+| `metrics-elastic_agent.filebeat_input-default` | `elastic-agent-metrics` | delete 14d |
+| `metrics-elastic_agent.metricbeat-default` | `elastic-agent-metrics` | delete 14d |
+
+The remaining indices on the cluster are Elasticsearch's own (`.internal.alerts-*`,
+`.kibana-*`); the stack manages their lifecycle itself.
+
+### Retention floor templates
+
+Attaching a policy to a data stream settles its *current* backing indices. The next rollover
+takes its settings from whichever index template matches, so an attach alone is undone the first
+time a stream rolls.
+
+Each family therefore has a `*-lifecycle.template.json` at **priority 150**: above the built-in
+`logs` / `metrics` templates (100), below this project's full specification templates (200+),
+which set the same policy alongside their own mappings. A retention floor template carries
+nothing but `index.lifecycle.name` and composes the stock component templates, so mappings are
+identical whether or not the full template is installed. `init-index.sh` STEP 12.5 installs them.
+
+To verify what the next backing index will get:
+
+```bash
+esapi POST /_index_template/_simulate_index/metrics-kubernetes-default
+```
+
+### Downsampling does not run on these streams
+
+The `downsample` action requires an index in time series mode (TSDS). None of the streams above
+is TSDS today — the stock `metrics` template does not set `index.mode: time_series`, and neither
+does `kubernetes-metrics.template.json`.
+
+Measured on this cluster (2026-12-06): ILM **skips** the downsample action on a non-TSDS index
+rather than failing it. A probe index rolled over and finished its hot phase at
+`action: complete, step: complete`, with no error and no `downsample-5m-*` index produced. So the
+policies above still reach their delete phase and retention works — but the storage reduction
+these policies are named for is not happening. Making the streams TSDS is a separate change.
+
+Two consequences worth weighing:
+
+- `delete` at 730d assumes downsampled data. `metrics-kubernetes-default` was measured at
+  **~2.3 GB in under 3 hours (~20 GB/day)** of raw documents. Undownsampled, 730 days of that is
+  far past any disk this lab has, so the delete phase is not a working bound for this stream —
+  either shorten it or make the stream TSDS.
+- The savings table above this section describes the intended TSDS behaviour, not what the
+  cluster does today.
+
 ## Automatic Application
 
 ILM policies are automatically created and attached by `init-index.sh` (STEP 10):

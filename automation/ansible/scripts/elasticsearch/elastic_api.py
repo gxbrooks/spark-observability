@@ -226,6 +226,12 @@ def make_api_request(config, method, url_path, body_path=None, inline_data=None,
         - status_code: HTTP status code (int) or None if system failure
         - response_data: Parsed JSON response (dict) or None
     """
+    # Callers pass paths both ways ("/_ilm/policy/x" and "metrics-system.cpu-default/_settings").
+    # Without this the second form concatenates straight onto the port and the request dies in
+    # urllib's parser, which is how every ILM attach in init-index.sh failed silently for months.
+    if not url_path.startswith('/'):
+        url_path = '/' + url_path
+
     url = f"{config['protocol']}://{config['host']}:{config['port']}{url_path}"
     
     headers = {

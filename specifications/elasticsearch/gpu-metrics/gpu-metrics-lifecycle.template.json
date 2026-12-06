@@ -1,0 +1,25 @@
+{
+  "index_patterns": [
+    "metrics-gpu-*"
+  ],
+  "data_stream": {},
+  "priority": 150,
+  "composed_of": [
+    "metrics@mappings",
+    "data-streams@mappings",
+    "metrics@settings",
+    "metrics@custom"
+  ],
+  "ignore_missing_component_templates": [
+    "metrics@custom"
+  ],
+  "template": {
+    "settings": {
+      "index.lifecycle.name": "gpu-metrics"
+    }
+  },
+  "_meta": {
+    "managed_by": "spark-observability specifications/elasticsearch",
+    "description": "Retention floor for metrics-gpu-*: guarantees gpu-metrics on every backing index created at rollover. Priority 150 sits above Elasticsearch's built-in logs/metrics templates (100), which roll over but never delete, and below this project's full specification templates (200+), which set the same policy alongside their mappings. Composes the stock component templates so mappings are unchanged."
+  }
+}

@@ -299,10 +299,11 @@ esapi PUT /_ilm/policy/system-metrics-downsampled ${ES_CONFIG_DIR}/system-metric
   > ${ES_OUTPUTS_DIR}/system-metrics-downsampled.ilm.out.json
 
 echo "Attaching policy to existing system metrics data streams..."
-for ds in metrics-system.cpu-default metrics-system.memory-default metrics-system.network-default metrics-system.diskio-default metrics-system.load-default; do
+for ds in metrics-system.cpu-default metrics-system.memory-default metrics-system.network-default metrics-system.diskio-default metrics-system.load-default metrics-system.filesystem-default; do
   if esapi --allow-errors GET "/_data_stream/${ds}" > /dev/null 2>&1; then
     echo "  Attaching to ${ds}..."
-    esapi PUT "${ds}/_settings" -d '{"index.lifecycle.name":"system-metrics-downsampled"}' > /dev/null 2>&1 || true
+    esapi PUT "/${ds}/_settings" -d '{"index.lifecycle.name":"system-metrics-downsampled"}' > /dev/null \
+      || echo "  ⚠️  Failed to attach system-metrics-downsampled to ${ds}"
   fi
 done
 
@@ -392,11 +393,33 @@ echo "Attaching policy to existing elastic agent log data streams..."
 for ds in logs-elastic_agent-default logs-elastic_agent.filebeat-default logs-elastic_agent.metricbeat-default; do
   if esapi --allow-errors GET "/_data_stream/${ds}" > /dev/null 2>&1; then
     echo "  Attaching to ${ds}..."
-    esapi PUT "${ds}/_settings" -d '{"index.lifecycle.name":"elastic-agent-logs"}' > /dev/null 2>&1 || true
+    esapi PUT "/${ds}/_settings" -d '{"index.lifecycle.name":"elastic-agent-logs"}' > /dev/null \
+      || echo "  ⚠️  Failed to attach elastic-agent-logs to ${ds}"
   fi
 done
 
 echo "✅ Elastic Agent logs ILM policy initialized"
+
+# ============================================================================
+# STEP 7.95: Initialize Elastic Agent Metrics (ILM Policy)
+# ============================================================================
+echo ""
+echo "=== STEP 7.95: INITIALIZING ELASTIC AGENT METRICS ILM POLICY ==="
+
+echo "Creating elastic-agent-metrics ILM policy (14 days OR 1GB retention)..."
+esapi PUT /_ilm/policy/elastic-agent-metrics ${ES_CONFIG_DIR}/elastic-agent-metrics/elastic-agent-metrics.ilm.json \
+  > ${ES_OUTPUTS_DIR}/elastic-agent-metrics.ilm.out.json
+
+echo "Attaching policy to existing elastic agent metrics data streams..."
+for ds in metrics-elastic_agent.elastic_agent-default metrics-elastic_agent.filebeat-default metrics-elastic_agent.filebeat_input-default metrics-elastic_agent.metricbeat-default; do
+  if esapi --allow-errors GET "/_data_stream/${ds}" > /dev/null 2>&1; then
+    echo "  Attaching to ${ds}..."
+    esapi PUT "/${ds}/_settings" -d '{"index.lifecycle.name":"elastic-agent-metrics"}' > /dev/null \
+      || echo "  ⚠️  Failed to attach elastic-agent-metrics to ${ds}"
+  fi
+done
+
+echo "✅ Elastic Agent metrics ILM policy initialized"
 
 # ============================================================================
 # STEP 7.10: Initialize Kubernetes Metrics (ILM with Downsampling)
@@ -442,7 +465,7 @@ fi
 
 echo "Applying settings to existing kubernetes metrics data stream backing indices (when present)..."
 if esapi --allow-errors GET "/_data_stream/metrics-kubernetes-default" > /dev/null 2>&1; then
-  esapi PUT "metrics-kubernetes-default/_settings" \
+  esapi PUT "/metrics-kubernetes-default/_settings" \
     -d '{"index.lifecycle.name":"kubernetes-metrics-downsampled","index.mapping.total_fields.limit":10000}' \
     > /dev/null 2>&1 || true
 fi
@@ -463,7 +486,8 @@ echo "Attaching policy to existing docker metrics data streams..."
 for ds in metrics-docker.cpu-default metrics-docker.memory-default metrics-docker.network-default; do
   if esapi --allow-errors GET "/_data_stream/${ds}" > /dev/null 2>&1; then
     echo "  Attaching to ${ds}..."
-    esapi PUT "${ds}/_settings" -d '{"index.lifecycle.name":"docker-metrics-downsampled"}' > /dev/null 2>&1 || true
+    esapi PUT "/${ds}/_settings" -d '{"index.lifecycle.name":"docker-metrics-downsampled"}' > /dev/null \
+      || echo "  ⚠️  Failed to attach docker-metrics-downsampled to ${ds}"
   fi
 done
 
@@ -558,7 +582,8 @@ esapi PUT /_ingest/pipeline/logs-spark_gc-default ${ES_CONFIG_DIR}/spark-gc/logs
 
 echo "Attaching downsampling policy to GC data stream..."
 if esapi --allow-errors GET "/_data_stream/logs-spark_gc-default" > /dev/null 2>&1; then
-  esapi PUT "logs-spark_gc-default/_settings" -d '{"index.lifecycle.name":"spark-gc-downsampled"}' > /dev/null 2>&1 || true
+  esapi PUT "/logs-spark_gc-default/_settings" -d '{"index.lifecycle.name":"spark-gc-downsampled"}' > /dev/null \
+    || echo "  ⚠️  Failed to attach spark-gc-downsampled to logs-spark_gc-default"
 fi
 
 echo "Creating spark-gc data view..."
@@ -571,6 +596,39 @@ kapi POST /api/saved_objects/search/spark-gc-search?overwrite=true \
   > ${ES_OUTPUTS_DIR}/spark-gc.search.out.json
 
 echo "✅ Spark GC initialized"
+
+# ============================================================================
+# STEP 12.5: Retention floor index templates
+# ============================================================================
+# Elasticsearch's built-in "logs" and "metrics" index templates (priority 100) roll over but
+# have no delete phase, so any data stream that lands on them grows for the life of the
+# cluster -- which is how metrics-kubernetes-default reached 460 GB and filled Lab3's root
+# filesystem. Attaching a policy to the stream only settles its current backing indices; the
+# next rollover takes its settings from whichever template matches.
+#
+# These templates sit at priority 150: above the built-ins, below this project's full
+# specification templates (200+), which set the same policy alongside their own mappings. They
+# carry nothing but index.lifecycle.name and compose the stock component templates, so mappings
+# are untouched whether or not the full template is installed.
+echo ""
+echo "=== STEP 12.5: INSTALLING RETENTION FLOOR INDEX TEMPLATES ==="
+
+for lifecycle_template in \
+  system-metrics/system-metrics-lifecycle \
+  elastic-agent-metrics/elastic-agent-metrics-lifecycle \
+  elastic-agent-logs/elastic-agent-logs-lifecycle \
+  kubernetes-metrics/kubernetes-metrics-lifecycle \
+  gpu-metrics/gpu-metrics-lifecycle \
+  spark-gc/spark-gc-lifecycle; do
+  lifecycle_name="$(basename "${lifecycle_template}")"
+  echo "  Installing ${lifecycle_name}..."
+  esapi PUT "/_index_template/${lifecycle_name}" \
+    "${ES_CONFIG_DIR}/${lifecycle_template}.template.json" \
+    > "${ES_OUTPUTS_DIR}/${lifecycle_name}.template.out.json" \
+    || echo "  ⚠️  Failed to install ${lifecycle_name}"
+done
+
+echo "✅ Retention floor index templates installed"
 
 # ============================================================================
 # STEP 13: Initialize Spark Application Logs (ILM, Templates, Ingest Pipelines, Data Views, Transform, Downsampling)
@@ -664,12 +722,12 @@ echo "✅ Transform created and started"
 
 echo "Applying spark-log-metrics ILM to transform output index..."
 if esapi --allow-errors GET "/metrics-spark-logs-default" > /dev/null 2>&1; then
-  esapi POST "metrics-spark-logs-default/_ilm/remove" \
+  esapi POST "/metrics-spark-logs-default/_ilm/remove" \
     > ${ES_OUTPUTS_DIR}/metrics-spark-logs.ilm-remove.out.json 2>&1 || true
-  esapi PUT "metrics-spark-logs-default/_settings" \
+  esapi PUT "/metrics-spark-logs-default/_settings" \
     -d '{"index.lifecycle.name":"spark-log-metrics","index.lifecycle.rollover_alias":null}' \
     > ${ES_OUTPUTS_DIR}/metrics-spark-logs.settings.out.json 2>&1 || true
-  esapi POST "metrics-spark-logs-default/_ilm/retry" \
+  esapi POST "/metrics-spark-logs-default/_ilm/retry" \
     > ${ES_OUTPUTS_DIR}/metrics-spark-logs.ilm-retry.out.json 2>&1 || true
 fi
 
