@@ -47,6 +47,18 @@ locals {
     dt_management_zone_object_id = dynatrace_generic_setting.management_zone.id
   }))
 
+  host_disk_usage = jsondecode(templatefile("${local.dt_integrations_dir}/host-disk-usage-metric-event.json.j2", {
+    dt_host_disk_usage_event_summary = var.DT_HOST_DISK_USAGE_EVENT_SUMMARY
+    dt_host_disk_usage_threshold     = var.DT_HOST_DISK_USAGE_THRESHOLD
+    dt_l2i_environment               = var.DT_ENVIRONMENT
+  }))
+
+  k8s_container_restarts = jsondecode(templatefile("${local.dt_integrations_dir}/k8s-container-restarts-metric-event.json.j2", {
+    dt_k8s_restart_event_summary = var.DT_K8S_RESTART_EVENT_SUMMARY
+    dt_k8s_restart_threshold     = var.DT_K8S_RESTART_THRESHOLD
+    dt_l2i_environment           = var.DT_ENVIRONMENT
+  }))
+
   cpu_metric_event = jsondecode(templatefile("${local.dt_integrations_dir}/spark-cpu-metric-event.json.j2", {
     DT_HOST_GROUP                  = var.DT_HOST_GROUP
     dt_l2i_environment             = var.DT_ENVIRONMENT
@@ -161,6 +173,18 @@ resource "dynatrace_generic_setting" "eshop_openpipeline" {
   schema = local.eshop_openpipeline.schemaId
   scope  = local.eshop_openpipeline.scope
   value  = jsonencode(local.eshop_openpipeline.value)
+}
+
+resource "dynatrace_generic_setting" "host_disk_usage" {
+  schema = local.host_disk_usage.schemaId
+  scope  = local.host_disk_usage.scope
+  value  = jsonencode(local.host_disk_usage.value)
+}
+
+resource "dynatrace_generic_setting" "k8s_container_restarts" {
+  schema = local.k8s_container_restarts.schemaId
+  scope  = local.k8s_container_restarts.scope
+  value  = jsonencode(local.k8s_container_restarts.value)
 }
 
 resource "dynatrace_generic_setting" "eshop_queue_backlog" {

@@ -1,0 +1,35 @@
+{
+  "schemaId": "builtin:anomaly-detection.metric-events",
+  "scope": "environment",
+  "value": {
+    "enabled": true,
+    "summary": "${dt_host_disk_usage_event_summary}",
+    "queryDefinition": {
+      "type": "METRIC_SELECTOR",
+      "metricSelector": "builtin:host.disk.usedPct:splitBy(\"dt.entity.host\",\"dt.entity.disk\"):max"
+    },
+    "eventEntityDimensionKey": "dt.entity.host",
+    "modelProperties": {
+      "type": "STATIC_THRESHOLD",
+      "threshold": ${dt_host_disk_usage_threshold},
+      "alertOnNoData": false,
+      "alertCondition": "ABOVE",
+      "violatingSamples": 3,
+      "samples": 5,
+      "dealertingSamples": 5
+    },
+    "eventTemplate": {
+      "title": "Disk {dims:dt.entity.disk} on {dims:dt.entity.host} above ${dt_host_disk_usage_threshold}% used",
+      "description": "Disk {dims:dt.entity.disk} on host {dims:dt.entity.host} has been above ${dt_host_disk_usage_threshold}% used for 3 of 5 minutes. A full disk on a Kubernetes node makes kubelet taint it node.kubernetes.io/disk-pressure:NoSchedule, which silently stops pods scheduling there. sn-event-kind=HOST_EVENT sn-metric-class=host-disk-usage sn-environment=${dt_l2i_environment} sn-impact=2 sn-urgency=2",
+      "eventType": "RESOURCE",
+      "davisMerge": false,
+      "metadata": [
+        { "metadataKey": "sn-event-kind", "metadataValue": "HOST_EVENT" },
+        { "metadataKey": "sn-metric-class", "metadataValue": "host-disk-usage" },
+        { "metadataKey": "sn-environment", "metadataValue": "${dt_l2i_environment}" },
+        { "metadataKey": "sn-impact", "metadataValue": "2" },
+        { "metadataKey": "sn-urgency", "metadataValue": "2" }
+      ]
+    }
+  }
+}

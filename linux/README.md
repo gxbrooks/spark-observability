@@ -97,6 +97,33 @@ For development machines with full tooling:
 - Only installs missing packages
 - Used by both managed node and devops client setup scripts
 
+This is a generic primitive (`--Packages "a b c"`), not a package policy. myenv has a
+script of the same name that *is* a policy — the workstation's own package set. Both exist
+on purpose: managed nodes are bootstrapped by this repository and never have myenv checked
+out, so this copy must stand alone.
+
+## Document rendering (AsciiDoc)
+
+The AsciiDoctor toolchain and the renderer live in **myenv**, not here: they set up the
+workstation for every project, not just this one. This repository only supplies the
+documents.
+
+```bash
+~/repos/myenv/assert/assert_asciidoctor.sh --Check   # report what is missing
+~/repos/myenv/assert/assert_asciidoctor.sh           # install ruby, the gems and graphviz
+~/repos/myenv/utils/render_adoc.sh docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc
+```
+
+`render_adoc.sh` keeps every document looking the same: it adds `asciidoctor-diagram` for
+the embedded `[graphviz]` blocks, injects the shared docinfo CSS for HTML and the shared
+`pdf-theme.yml` for PDF from `~/repos/myenv/assets/asciidoctor/`, and puts the user gem bin
+directory on PATH so rendering works without a login shell. A document that sets its own
+`:docinfodir:` keeps it. Use `--Format html|pdf|all` and `--Out DIR` to narrow the output.
+
+To override the house style for this repository alone, add
+`docs/asciidoctor/pdf-theme.yml` and/or `docs/asciidoctor/docinfo/`; the renderer prefers a
+repository's own style over the myenv defaults, and `--Theme` / `--Docinfo` override both.
+
 ## Environment Configuration System
 
 The project uses a centralized, data-driven configuration system based on:

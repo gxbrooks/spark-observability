@@ -1,0 +1,45 @@
+---
+# Upsert the infrastructure metric events: host disk usage and Kubernetes container restarts.
+# Both carry the sn-* properties that route a Davis problem to ServiceNow as an incident, which
+# is what Dynatrace's own built-in detection for these conditions does not do.
+# Terraform: automation/terraform/dynatrace_settings.tf (host_disk_usage, k8s_container_restarts).
+
+- name: Resolve Dynatrace API credentials
+  ansible.builtin.include_tasks: resolve_dt_api.yml
+
+- name: Resolve Dynatrace specification paths
+  ansible.builtin.include_tasks: "{{ project_root }}/automation/ansible/playbooks/observability/dynatrace/common/resolve_dt_spec_paths.yml"
+
+- name: Render infrastructure metric events
+  tf_template:
+    src: "{{ dt_integrations_dir }}/{{ item }}.json.j2"
+    dest: "/tmp/{{ item }}.json"
+    mode: "0644"
+  # vars: override so tf_template sees rendered values (see apply-eshop-queue-metric-events.yml).
+  vars:
+    dt_host_disk_usage_event_summary: "{{ DT_HOST_DISK_USAGE_EVENT_SUMMARY }}"
+    dt_host_disk_usage_threshold: "{{ DT_HOST_DISK_USAGE_THRESHOLD }}"
+    dt_k8s_restart_event_summary: "{{ DT_K8S_RESTART_EVENT_SUMMARY }}"
+    dt_k8s_restart_threshold: "{{ DT_K8S_RESTART_THRESHOLD }}"
+    dt_l2i_environment: "{{ DT_ENVIRONMENT }}"
+  loop:
+    - host-disk-usage-metric-event
+    - k8s-container-restarts-metric-event
+  delegate_to: localhost
+  run_once: true
+
+- name: Upsert host disk usage metric event
+  ansible.builtin.include_tasks: upsert_dt_settings_object.yml
+  vars:
+    dt_upsert_schema_id: builtin:anomaly-detection.metric-events
+    dt_upsert_doc: "{{ lookup('file', '/tmp/host-disk-usage-metric-event.json') | from_json }}"
+    dt_upsert_match_key: summary
+    dt_upsert_match_value: "{{ DT_HOST_DISK_USAGE_EVENT_SUMMARY }}"
+
+- name: Upsert Kubernetes container restart metric event
+  ansible.builtin.include_tasks: upsert_dt_settings_object.yml
+  vars:
+    dt_upsert_schema_id: builtin:anomaly-detection.metric-events
+    dt_upsert_doc: "{{ lookup('file', '/tmp/k8s-container-restarts-metric-event.json') | from_json }}"
+    dt_upsert_match_key: summary
+    dt_upsert_match_value: "{{ DT_K8S_RESTART_EVENT_SUMMARY }}"

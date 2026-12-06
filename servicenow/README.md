@@ -75,3 +75,20 @@ sn-sync-delete --all --specs path/to/file.csdm.yaml
 ```
 
 Full env and flag reference: [`sn-sync/docs/usage.md`](../../sn-sync/docs/usage.md).
+
+### Compliance audit
+
+`sn-sync-compliance` audits a region's CSDM model against
+[`docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc`](../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc).
+It is read-only and names the statement each finding fails:
+
+```bash
+sn-sync-compliance --specs-root ~/repos/spark-observability/specifications/servicenow \
+  --region brooks-lab --inventory ~/repos/spark-observability/automation/ansible/inventory.yml \
+  --out tmp/compliance_brooks-lab.md
+```
+
+It separates **non-compliance** (someone wrote the record, a statement says not to) from
+**platform artifacts** (ServiceNow's service population rewrites them every run, so Statement
+4.6.8.1 forbids deleting them without changing the population call). Exit status is 1 when there
+is non-compliance, 0 when only platform artifacts remain.

@@ -85,6 +85,26 @@ variable "DT_ESHOP_OPENPIPELINE_CUSTOM_ID" {
   type        = string
 }
 
+variable "DT_HOST_DISK_USAGE_EVENT_SUMMARY" {
+  type        = string
+  description = "Summary (object identity) of the host disk usage metric event"
+}
+
+variable "DT_HOST_DISK_USAGE_THRESHOLD" {
+  type        = number
+  description = "Disk used percentage above which the host disk usage metric event fires"
+}
+
+variable "DT_K8S_RESTART_EVENT_SUMMARY" {
+  type        = string
+  description = "Summary (object identity) of the Kubernetes container restart metric event"
+}
+
+variable "DT_K8S_RESTART_THRESHOLD" {
+  type        = number
+  description = "Restarts per interval above which a workload counts as crash-looping"
+}
+
 variable "DT_ESHOP_QUEUE_BACKLOG_EVENT_SUMMARY" {
   description = "Summary (identity) of the eShop RabbitMQ queue backlog metric event"
   type        = string

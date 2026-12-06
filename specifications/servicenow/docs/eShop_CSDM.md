@@ -2,7 +2,9 @@
 
 Living doc. Started 2026-11-26. Spec: `specifications/servicenow/regions/brooks-lab/eshop.csdm.yaml`
 (applied with `playbooks/servicenow/csdm/deploy.yml`). Diagrams and tagging snippets:
-`eShop_Architecture.pptx` (generator: `tools/build_eshop_architecture_pptx.py`).
+`eShop_Architecture.pptx` (generator: `tools/build_eshop_architecture_pptx.py`). The queue CI's
+path to its offering, and the runtime CIs underneath it, are drawn in
+`docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio` and `Queue_Runtime_CIs.drawio`.
 
 ## Model
 
@@ -43,9 +45,12 @@ The problem: an incident has one `service_offering` (and one `business_service` 
 but a queue or database failure impacts several business offerings. The lab's working answer is
 built from out-of-box ServiceNow pieces. Each one still has to be verified in the lab.
 
-1. **The cause gets the incident.** The incident's `service_offering` is the technology offering that owns the failed
-   component, for example RabbitMQ - Production, and its `cmdb_ci` is the component itself, for example the queue CI.
-   - The platform team owns that incident, and its SLA is the platform's.
+1. **The cause gets the incident.** Its `cmdb_ci` is the failed component itself, for example the
+   queue CI. *Revised 2026-12-05:* the `service_offering` is the **business** offering of the
+   component's consumer, not the technology offering that runs it, because that is the offering
+   whose customers feel the failure and the one the lab wants on the ticket first. The technology
+   offering (RabbitMQ - Production) is recorded on the alert's work note for the day a platform
+   record is needed too.
 2. **Business impact comes from the service map, not from that single field.**
    - On the incident: the Impacted Services/CIs list (`task_cmdb_ci_service`) is filled from the affected CI through the service map. It shows every service instance and offering that contains the CI or depends on it.
    - In Event Management: the impact tree and service health show the same information.
@@ -58,7 +63,37 @@ Points 2 and 3 need the CMDB to connect the failed component to the business ser
 **What exists today:**
 - RabbitMQ discovery relates each queue to its consumer's Deployment CI (Depends on::Used by).
 - Tag-based mapping puts the Deployment into its service instance.
+- `FindService.findConsumingServiceInstance` walks that chain (added 2026-12-05), so a queue
+  incident carries the business offering of the workload that drains the queue, not the broker's
+  technical offering. Diagram: `docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio`.
+
+**Settled 2026-12-05:** the queue does *not* have to be a member of the service instance.
+`queue ← Deployment ∈ service instance` resolves, because FindService takes the
+`Depends on::Used by` hop itself rather than relying on membership. Verified on Demo1 under the
+eShop stress scenario: each of the four queue incidents raised got the offering and service of its
+consumer's business service — Ordering → eShop Ordering - Production / eShop Ordering,
+PaymentProcessor → eShop Payment Processing - Production, Webhooks → eShop Partner
+Notifications - Production. Every queue maps cleanly, one consumer each:
+
+| Queue | Consumer Deployment | Service instance | Business Service Offering |
+| --- | --- | --- | --- |
+| Ordering | ordering-api | eShop Ordering API | eShop Ordering - Production |
+| OrderProcessor | order-processor | eShop Order Processor | eShop Ordering - Production |
+| PaymentProcessor | payment-processor | eShop Payment Processor | eShop Payment Processing - Production |
+| Catalog | catalog-api | eShop Catalog API | eShop Catalog - Production |
+| Basket | basket-api | eShop Basket API | eShop Storefront - Production |
+| Ordering.webapp | webapp | eShop WebApp | eShop Storefront - Production |
+| Webhooks | webhooks-api | eShop Webhooks API | eShop Partner Notifications - Production |
+
+The technical offering (RabbitMQ - Production, through the Dynamic CI Group) is still resolved and
+written to the alert's work note, unused, because an incident holds one `service_offering`. That
+note is the input to point 4 above, when a queue failure needs a platform record as well as the
+business one.
 
 **Open lab questions:**
-- Does impact calculation follow `queue ← Deployment ∈ service instance`, or does the queue itself have to be a member of the service instance?
 - What relationships does the SGC for Dynatrace SaaS add, for example service-to-service calls and process-to-database edges?
+- The SGC's calculated services (`Catalog.API - SERVICE-…`, `AsyncEventingBasicConsumer - SERVICE-…`)
+  still open incidents with no offering: `findServiceInstance` returns the calculated service itself
+  (it is a service instance) before the consumer hop can run, and it belongs to no offering. Giving
+  them an offering, or letting the pipeline fall through when a service instance has none, is the
+  next gap.

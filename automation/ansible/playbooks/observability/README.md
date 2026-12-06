@@ -124,7 +124,25 @@ All observability services run on the **observability** host group (Lab3). Run f
 
 When the trial expires (about once a month), confirm with the operator first,
 then reset for a new trial. Dropping Elasticsearch/Kibana Docker volume state
-is expected:
+is expected. Prefer the Elasticsearch-scoped purge, which leaves Prometheus,
+Tempo, Grafana and the generated certificates alone:
+
+```bash
+ansible-playbook -i inventory.yml playbooks/observability/elasticsearch/stop.yml \
+  -e es_purge_data=true
+ansible-playbook -i inventory.yml playbooks/observability/elasticsearch/start.yml
+```
+
+`es_purge_data` reports the host's disk usage before and after, because the same
+purge is how the lab reclaims disk. The indices are not retained deliberately and
+grow without bound: on 2026-12-06 they had reached 678 GB and filled Lab3's root
+filesystem, which tainted the node `disk-pressure:NoSchedule`, left
+`spark-master-0` unschedulable for six days, and put sixteen Spark workers into a
+crash loop that created roughly 1,100 container CIs a day in the CMDB. The disk
+monitor added the same day (`DT_HOST_DISK_USAGE_THRESHOLD`, 80%) exists to catch
+it at the first step rather than the last.
+
+To reset the whole stack instead — all volumes, not just Elasticsearch:
 
 ```bash
 ansible-playbook -i inventory.yml playbooks/observability/stop.yml -e delete_volumes=true

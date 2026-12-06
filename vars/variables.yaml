@@ -350,6 +350,35 @@ DT_ESHOP_OPENPIPELINE_CUSTOM_ID:
   value: eshop-dotnet-log-alerts
   contexts: [dynatrace-ansible, dynatrace-terraform]
 
+# Infrastructure metric events (summary = object identity for both tools).
+# specifications/dynatrace/integrations/host-disk-usage-metric-event.json.j2
+# A full disk taints a Kubernetes node disk-pressure:NoSchedule, which stops pods
+# scheduling there without any application-level symptom; 80% leaves room to act.
+DT_HOST_DISK_USAGE_EVENT_SUMMARY:
+  section: Dynatrace L2I pipelines
+  value: "Host disk usage above threshold"
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_HOST_DISK_USAGE_THRESHOLD:
+  section: Dynatrace L2I pipelines
+  value: 80
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+# specifications/dynatrace/integrations/k8s-container-restarts-metric-event.json.j2
+# Dynatrace's own builtin:anomaly-detection.kubernetes.workload already detects container
+# restarts (threshold 1 over 2 minutes) but raises a Davis problem with no sn-* properties,
+# so it never becomes a routed ServiceNow incident. This metric event carries them, and its
+# threshold distinguishes a crash loop from a single restart.
+DT_K8S_RESTART_EVENT_SUMMARY:
+  section: Dynatrace L2I pipelines
+  value: "Kubernetes workload restarting repeatedly"
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_K8S_RESTART_THRESHOLD:
+  section: Dynatrace L2I pipelines
+  value: 3
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
 # eShop RabbitMQ queue metric events (summary = object identity for both tools).
 # specifications/dynatrace/integrations/eshop-rabbitmq-queue-*-metric-event.json.j2
 DT_ESHOP_QUEUE_BACKLOG_EVENT_SUMMARY:

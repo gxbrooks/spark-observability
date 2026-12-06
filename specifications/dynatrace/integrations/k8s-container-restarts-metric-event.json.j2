@@ -1,0 +1,35 @@
+{
+  "schemaId": "builtin:anomaly-detection.metric-events",
+  "scope": "environment",
+  "value": {
+    "enabled": true,
+    "summary": "${dt_k8s_restart_event_summary}",
+    "queryDefinition": {
+      "type": "METRIC_SELECTOR",
+      "metricSelector": "builtin:kubernetes.container.restarts:splitBy(\"dt.entity.cloud_application\"):value:delta"
+    },
+    "eventEntityDimensionKey": "dt.entity.cloud_application",
+    "modelProperties": {
+      "type": "STATIC_THRESHOLD",
+      "threshold": ${dt_k8s_restart_threshold},
+      "alertOnNoData": false,
+      "alertCondition": "ABOVE",
+      "violatingSamples": 3,
+      "samples": 5,
+      "dealertingSamples": 5
+    },
+    "eventTemplate": {
+      "title": "Workload {dims:dt.entity.cloud_application} is restarting repeatedly",
+      "description": "Workload {dims:dt.entity.cloud_application} restarted more than ${dt_k8s_restart_threshold} times per interval for 3 of 5 intervals: a crash loop, not an isolated restart. Every restart creates a new container, and therefore a new container CI that nothing retires. sn-event-kind=K8S_EVENT sn-metric-class=k8s-container-restart sn-environment=${dt_l2i_environment} sn-impact=2 sn-urgency=2",
+      "eventType": "ERROR",
+      "davisMerge": false,
+      "metadata": [
+        { "metadataKey": "sn-event-kind", "metadataValue": "K8S_EVENT" },
+        { "metadataKey": "sn-metric-class", "metadataValue": "k8s-container-restart" },
+        { "metadataKey": "sn-environment", "metadataValue": "${dt_l2i_environment}" },
+        { "metadataKey": "sn-impact", "metadataValue": "2" },
+        { "metadataKey": "sn-urgency", "metadataValue": "2" }
+      ]
+    }
+  }
+}

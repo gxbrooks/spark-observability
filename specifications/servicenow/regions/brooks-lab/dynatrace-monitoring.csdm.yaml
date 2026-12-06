@@ -2,6 +2,13 @@
 # Dynatrace monitoring — CSDM specification
 # Runtime labels: Dynakube OneAgent pod labels (single source of truth)
 # Business Application Observability Platform is defined in observability-platform.csdm.yaml
+#
+# No depends_on (removed 2026-12-05). Service-instance dependencies on other service
+# instances and on hosts were declared here by hand; nothing re-checked them, and the
+# host edges were already forbidden by sn-sync's own Statement 1.2.7. Dependencies now
+# come from discovery only. See docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc
+# statements 1.6, 1.7 and 2.9. Open: no discovery reports the Docker-hosted stack's
+# cross-service edges yet, so those dependencies are currently unrecorded.
 
 business_services:
   - name: Dynatrace Monitoring
@@ -45,7 +52,5 @@ service_instances:
     location: brooks-lab
     owned_by: gbrooks
     business_criticality: "4 - not critical"
-    depends_on:
-      - Dynatrace Tenant
     expand:
       inventory_group: k8s_nodes

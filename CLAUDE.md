@@ -33,3 +33,47 @@ URL formats (take the hosts from the active instance and the Dynatrace vars; nev
 - ServiceNow CMDB Workspace record (Map tab for its relationships):
   `https://<instance>.service-now.com/now/cmdb/record/<table>/<sys_id>`
 - Dynatrace workflow: `<DT_TENANT_URL>/ui/apps/dynatrace.automations/workflows/<workflow id>`
+
+## Background execution and parallel work
+
+### Background anything slow, by default
+
+Launch long-running commands in the background rather than blocking a turn on them, and say what
+was started. Treat roughly 30 seconds as the threshold. In this repo that routinely means:
+
+- `ansible-playbook` runs against Lab1-3 and the MID host;
+- `terraform plan` / `terraform apply` in `automation/terraform`;
+- Asciidoctor renders (`linux/render_adoc.sh`, the PDF/HTML builds under `docs/`);
+- `kubectl rollout status` / waits on eShop and observability workloads;
+- image builds and bulk Dynatrace or ServiceNow API sweeps.
+
+Run in the foreground only when the very next step depends on the result and nothing else can
+usefully proceed meanwhile. When several slow commands are independent, start them together.
+
+Explicit overrides from the user win: "background it", "don't wait on it", "kick it off" mean
+background even for a short command; "wait for it", "I need the result before you continue" mean
+foreground even for a slow one.
+
+### Writes against the lab are single-threaded
+
+Reads may fan out freely. Writes must have exactly one actor at a time:
+
+- the single active ServiceNow instance (business rules, script includes, alert/management rules,
+  CMDB records);
+- Dynatrace settings objects, workflows and tags;
+- `terraform apply`;
+- `ansible-playbook` without `--check`.
+
+The Terraform `kubernetes` backend takes a lease-based lock, so a concurrent apply blocks rather
+than corrupting state — do not move this project to local state.
+
+### Parallel sessions
+
+One git worktree and one branch per session; never two sessions on `main`. Worktrees under
+`.claude/worktrees` do not carry the `ansible@` SSH key and so cannot reach the lab — keep it that
+way and use them for speculative, read-only or docs work. The main checkout is the integration and
+lab-write session.
+
+Prefer one session with backgrounded commands over several sessions: it keeps the lab write lock
+implicit and keeps context coherent. Add a second session only for an independent thread that needs
+its own judgement, and keep it off the lab.

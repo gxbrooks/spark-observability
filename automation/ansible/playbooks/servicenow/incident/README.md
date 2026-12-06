@@ -193,10 +193,25 @@ one work note on the alert and on the incident. Verified paths:
 | Alert CI | Resolution |
 |---|---|
 | Deployment | service instance → business offering → business service |
-| RabbitMQ queue | Dynamic CI Group → technical offering (RabbitMQ) |
+| RabbitMQ queue | consumer Deployment → its service instance → business offering → business service |
 | Cluster | Dynamic CI Group → Kubernetes Platform |
 | Service instance itself | business offering → business service |
 | No CSDM home | `snow_service_offering` / `snow_business_service` alert tags |
+
+**The queue's consumer hop (2026-12-05).** A queue CI is a member of the Dynamic CI Group
+`RabbitMQ Queues (brooks-lab)` and of nothing else, so every queue incident used to land on the
+technical offering `RabbitMQ - Production`. `findConsumingServiceInstance` adds one
+`Depends on::Used by` hop from the alert's CI to the CIs that depend on it — for a queue, the
+consumer workload RabbitMQ discovery related to it — and resolves that CI's service instance
+instead. `Ordering` therefore reaches `ordering-api` → `eShop Ordering API` →
+**eShop Ordering - Production** → **eShop Ordering**. Publishers
+(`Receives data from::Sends data to`) are not followed: the workload that drains a queue owns its
+backlog, and a queue has many publishers but one consumer. The hop runs only when the CI itself is
+in no modelled service instance, so Deployment and service-instance alerts are unchanged, and the
+Dynamic CI Group path still answers for CIs with no consumer. The technical offering that was
+passed over is written to the alert's work note, unused, as the input to the multiple-offerings
+work. Diagrams: `docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio` (the path to the
+offering) and `Queue_Runtime_CIs.drawio` (the same queue's runtime CIs).
 
 Service instances that belong to no offering (Dynatrace-generated calculated services such as
 "My web application") are skipped and logged, so they cannot block the Dynamic CI Group path.

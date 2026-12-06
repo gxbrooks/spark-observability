@@ -61,5 +61,8 @@
     - name: Apply eShop RabbitMQ queue metric events (backlog, no consumer)
       ansible.builtin.include_tasks: "{{ dt_observability_tasks_dir }}/tasks/apply-eshop-queue-metric-events.yml"
 
+    - name: Apply infrastructure metric events (host disk usage, container restarts)
+      ansible.builtin.include_tasks: "{{ dt_observability_tasks_dir }}/tasks/apply-infrastructure-metric-events.yml"
+
     - name: Apply brooks-lab problem notification webhook to ServiceNow
       ansible.builtin.include_tasks: "{{ dt_observability_tasks_dir }}/tasks/apply_dt_problem_notification.yml"

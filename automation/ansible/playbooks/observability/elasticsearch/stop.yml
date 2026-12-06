@@ -3,6 +3,20 @@
 # depends on ES. Combined with start.yml's reasoning: one deployable
 # unit, one file per lifecycle verb. Use --tags kibana (or
 # elasticsearch) to target just one of the pair.
+#
+# -e es_purge_data=true also deletes the Elasticsearch and Kibana data volumes.
+# The lab's Elasticsearch runs on a trial entitlement that expires about monthly;
+# a cluster started against an empty data directory issues itself a fresh 30-day
+# trial, so purging is how the lab renews it. It is also how the lab reclaims the
+# disk: the indices are not retained deliberately and had grown to 678 GB, filling
+# the host and taking Kubernetes with it (see README, "Resetting Elasticsearch").
+#
+# This is narrower than observability/stop.yml -e delete_volumes=true, which drops
+# Prometheus, Tempo, Grafana and the generated certificates as well.
+#
+#   ansible-playbook -i inventory.yml playbooks/observability/elasticsearch/stop.yml \
+#     -e es_purge_data=true
+#   ansible-playbook -i inventory.yml playbooks/observability/elasticsearch/deploy.yml
 
 - name: Stop Kibana
   hosts: observability
@@ -27,6 +41,7 @@
   tags: [stop, elasticsearch]
   vars:
     observability_dir: "/home/ansible/ops/observability"
+    es_purge_data: false
   tasks:
     - name: Stop Elasticsearch container
       ansible.builtin.command: docker compose stop es01
@@ -34,6 +49,49 @@
         chdir: "{{ observability_dir }}"
       failed_when: false
 
+    - name: Record disk usage before the purge
+      ansible.builtin.command: df -h --output=pcent,avail /
+      register: es_purge_df_before
+      changed_when: false
+      when: es_purge_data | bool
+
+    # compose down removes the containers that hold the volumes open; without it the
+    # volume rm below fails with "volume is in use".
+    - name: Remove the Elasticsearch and Kibana containers
+      ansible.builtin.command: docker compose rm -sf es01 kibana
+      args:
+        chdir: "{{ observability_dir }}"
+      when: es_purge_data | bool
+      changed_when: true
+
+    - name: Delete the Elasticsearch and Kibana data volumes
+      ansible.builtin.command: "docker volume rm {{ item }}"
+      loop:
+        - observability_esdata
+        - observability_kibanadata
+      register: es_purge_rm
+      failed_when:
+        - es_purge_rm.rc != 0
+        - "'no such volume' not in (es_purge_rm.stderr | lower)"
+      changed_when: es_purge_rm.rc == 0
+      when: es_purge_data | bool
+
+    - name: Record disk usage after the purge
+      ansible.builtin.command: df -h --output=pcent,avail /
+      register: es_purge_df_after
+      changed_when: false
+      when: es_purge_data | bool
+
     - name: Report
       ansible.builtin.debug:
-        msg: "Elasticsearch container stopped."
+        msg: >-
+          {% if es_purge_data | bool %}
+          Elasticsearch stopped and its data purged. Disk on {{ inventory_hostname }}:
+          {{ es_purge_df_before.stdout_lines[1] | default('?') | trim }} ->
+          {{ es_purge_df_after.stdout_lines[1] | default('?') | trim }}.
+          Run elasticsearch/deploy.yml to start a fresh cluster; it issues itself a new
+          30-day trial entitlement because the data directory is empty.
+          {% else %}
+          Elasticsearch container stopped. Volumes preserved
+          (pass -e es_purge_data=true to purge and renew the trial).
+          {% endif %}

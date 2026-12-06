@@ -424,6 +424,10 @@ $root_dir/linux/assert_chrome_installed.sh \
     $(append_flag "--Check" "$CHECK") \
     $(append_flag "--Debug" "$DEBUG")
 
+# The AsciiDoctor toolchain that renders this repository's .adoc documents is a
+# workstation concern, not a Spark one: ~/repos/myenv/assert/assert_asciidoctor.sh
+# installs it and ~/repos/myenv/utils/render_adoc.sh renders with it.
+
 # Kubectl kubeconfig for devops users: see linux/sync_devops_kubeconfig.sh (sourced from project .bashrc),
 # driven by KUBERNETES_API_SERVER / KUBERNETES_API_SERVER_URL from vars/contexts/*.sh.
 

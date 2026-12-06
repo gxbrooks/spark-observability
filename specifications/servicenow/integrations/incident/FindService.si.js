@@ -15,6 +15,10 @@
  * Differences from the pseudocode, for this instance's data model:
  *   - The Incident is not created here: the brooks-lab alert management rule creates it, and the
  *     business rule em-alert-find-service runs this pipeline the moment the alert gets its incident.
+ *   - findServiceInstance also takes one "Depends on::Used by" hop to the CIs that consume the
+ *     alert's CI (findConsumingServiceInstance), which is what carries a RabbitMQ queue alert to
+ *     the business offering of the workload that drains the queue. Without it a queue resolves
+ *     only through its Dynamic CI Group, to the technical offering of the broker.
  *   - findServiceInstance accepts only service instances linked to an offering (CSDM-modelled).
  *     Dynatrace-generated calculated services (cmdb_ci_service_calculated, e.g. "My web
  *     application") also hold infrastructure CIs in svc_ci_assoc but belong to no offering;
@@ -88,8 +92,30 @@ FindService.prototype = {
     return probe.get(rec.getUniqueValue());
   },
 
+  /**
+   * A record for the work note: its name, as a link to the record. The name is the text a reader
+   * needs, so it is the text; the sys_id is only the address, so it goes in the href. ServiceNow
+   * renders HTML in a journal entry solely inside [code] tags, the same way its own alert and
+   * event notes link records. The link is relative, so it opens on whichever instance reads it,
+   * and it targets the record's own class table so the record opens on its proper form.
+   */
   describe: function (gr) {
-    return gr ? gr.getUniqueValue() + ' (' + gr.getDisplayValue() + ')' : 'none';
+    if (!gr) {
+      return 'none';
+    }
+    var sysId = gr.getUniqueValue();
+    var name = gr.getDisplayValue() || sysId;
+    return '[code]<a href="' + gr.getTableName() + '.do?sys_id=' + sysId + '">' +
+      this.escapeHtml(name) + '</a>[/code]';
+  },
+
+  /** Record names reach the note inside an anchor, so the markup characters in them are escaped. */
+  escapeHtml: function (text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   },
 
   pickFirstAndLogIfAmbiguous: function (alert, stage, candidates, describe) {
@@ -142,6 +168,12 @@ FindService.prototype = {
     }
     this._relTypeIds = ids;
     return ids;
+  },
+
+  /** The service_offering record with this sys_id, or null. */
+  getOffering: function (sysId) {
+    var gr = new GlideRecord('service_offering');
+    return gr.get(sysId) ? gr : null;
   },
 
   /** Offering relationships (parent = service_offering, child = subject). */
@@ -263,7 +295,7 @@ FindService.prototype = {
       } else {
         var self = this;
         var group = this.pickFirstAndLogIfAmbiguous(alert, 'dynamicCiGroup', groups,
-          function (x) { return 'group=' + self.describe(x); });
+          function (x) { return self.describe(x); });
         this.logActivity(alert, 'info', 'dynamicCiGroup',
           'CI ' + this.describe(ci) + ' is a member of Dynamic CI Group ' + this.describe(group) + '.');
         return group;
@@ -275,32 +307,17 @@ FindService.prototype = {
   // findServiceInstance(alert, ci)
   //   1. svc_ci_assoc membership (ci_id = ci) in a service instance linked to an offering
   //   2. CI is itself a service instance (cmdb_ci_service_auto, not a Dynamic CI Group)
-  //   3. the configured default service instance, or null
+  //   3. one "Depends on::Used by" hop to the CIs that consume it (findConsumingServiceInstance)
+  //   4. the configured default service instance, or null
   // ---------------------------------------------------------------------------
   findServiceInstance: function (alert, ci) {
     if (!ci) {
       this.logActivity(alert, 'warn', 'serviceInstance', 'Alert has no CI to resolve a service instance from.');
       return null;
     } else {
-      var linked = [];
-      var unlinked = [];
-      var seen = {};
-      var assoc = new GlideRecord('svc_ci_assoc');
-      assoc.addQuery('ci_id', ci.getUniqueValue());
-      assoc.addQuery('service_id.sys_class_name', '!=', 'cmdb_ci_query_based_service');
-      assoc.query();
-      while (assoc.next()) {
-        var sid = assoc.getValue('service_id');
-        if (seen[sid]) {
-          continue;
-        }
-        seen[sid] = true;
-        var svc = this.getCi(sid);
-        if (!svc) {
-          continue;
-        }
-        (this.getOfferingRelationshipsFor(sid).length > 0 ? linked : unlinked).push(svc);
-      }
+      var held = this.modelledServiceInstancesHolding(ci.getUniqueValue());
+      var linked = held.linked;
+      var unlinked = held.unlinked;
       if (unlinked.length > 0) {
         var names = [];
         for (var i = 0; i < unlinked.length; i++) {
@@ -314,7 +331,7 @@ FindService.prototype = {
       if (linked.length > 0) {
         var self = this;
         var serviceInstance = this.pickFirstAndLogIfAmbiguous(alert, 'serviceInstance', linked,
-          function (x) { return 'service_id=' + self.describe(x); });
+          function (x) { return self.describe(x); });
         this.logActivity(alert, 'info', 'serviceInstance',
           'Resolved CI ' + this.describe(ci) + ' to service instance ' + this.describe(serviceInstance) +
           ' via svc_ci_assoc.');
@@ -326,19 +343,158 @@ FindService.prototype = {
             'CI ' + this.describe(ci) + ' is itself a service instance; using it directly.');
           return ci;
         } else {
+          var consumerInstance = this.findConsumingServiceInstance(alert, ci);
+          if (consumerInstance) {
+            return consumerInstance;
+          }
           var defaultInstance = this.getDefaultServiceInstance();
           if (defaultInstance) {
             this.logActivity(alert, 'warn', 'serviceInstance',
-              'CI ' + this.describe(ci) + ' has no svc_ci_assoc membership in a modelled service instance ' +
-              'and is not itself a service instance; using the configured default service instance ' +
-              this.describe(defaultInstance) + ' instead. This is a CSDM coverage gap worth closing, ' +
-              'not a transient miss.');
+              'CI ' + this.describe(ci) + ' has no svc_ci_assoc membership in a modelled service instance, ' +
+              'is not itself a service instance and has no consuming one either; using the configured ' +
+              'default service instance ' + this.describe(defaultInstance) + ' instead. This is a CSDM ' +
+              'coverage gap worth closing, not a transient miss.');
           } else {
             this.logActivity(alert, 'info', 'serviceInstance',
               'CI ' + this.describe(ci) + ' has no svc_ci_assoc membership in a modelled service instance, ' +
-              'is not itself a service instance, and no default service instance is configured either.');
+              'is not itself a service instance, has no consuming one, and no default service instance ' +
+              'is configured either.');
           }
           return defaultInstance; // may be null: a valid, final answer here.
+        }
+      }
+    }
+  },
+
+  /**
+   * Service instances that hold ciSysId as a member (svc_ci_assoc), split by whether an offering
+   * relates to them. Dynamic CI Groups are left out: findDynamicCIGroup is the separate branch.
+   */
+  modelledServiceInstancesHolding: function (ciSysId) {
+    var linked = [];
+    var unlinked = [];
+    var seen = {};
+    var assoc = new GlideRecord('svc_ci_assoc');
+    assoc.addQuery('ci_id', ciSysId);
+    assoc.addQuery('service_id.sys_class_name', '!=', 'cmdb_ci_query_based_service');
+    assoc.query();
+    while (assoc.next()) {
+      var sid = assoc.getValue('service_id');
+      if (seen[sid]) {
+        continue;
+      }
+      seen[sid] = true;
+      var svc = this.getCi(sid);
+      if (!svc) {
+        continue;
+      }
+      (this.getOfferingRelationshipsFor(sid).length > 0 ? linked : unlinked).push(svc);
+    }
+    return { linked: linked, unlinked: unlinked };
+  },
+
+  // ---------------------------------------------------------------------------
+  // findConsumingServiceInstance(alert, ci): one "Depends on::Used by" hop from the CI to the CIs
+  // that depend on it, and from there to a CSDM-modelled service instance.
+  //
+  // This is what gives a shared-infrastructure alert a *business* offering. A RabbitMQ queue CI is
+  // a member of the technical Dynamic CI Group "RabbitMQ Queues (brooks-lab)" and of nothing else,
+  // so without this hop every queue incident lands on the technical offering RabbitMQ - Production.
+  // Its consumer, however, is a Deployment CI that tag-based Service Mapping has already put into
+  // an application service instance, and a Business Service Offering depends on that instance. The
+  // hop therefore answers "which business capability is this queue part of" — Ordering ->
+  // ordering-api -> eShop Ordering API -> eShop Ordering - Production -> eShop Ordering — where the
+  // Dynamic CI Group answers the different question "who runs the broker".
+  //
+  // RabbitMQ discovery writes the consumer edge as parent = consumer workload, child = queue
+  // (playbooks/servicenow/discovery/rabbitmq/), the same direction Service Mapping uses for an
+  // application's own dependencies. Publishers are a different relationship type
+  // ("Receives data from::Sends data to", parent = queue) and are deliberately not followed: the
+  // workload that drains a queue owns its backlog, and a queue typically has many publishers but
+  // one consumer. Service-class parents are skipped so the hop never walks into an offering.
+  //
+  // The business offering wins over the technical one while the lab runs one service offering per
+  // incident; logAlternateTechnicalPath records the technical offering that was passed over, which
+  // is the input to the later multiple-offerings work.
+  // ---------------------------------------------------------------------------
+  findConsumingServiceInstance: function (alert, ci) {
+    var consumers = [];
+    var seen = {};
+    var rel = new GlideRecord('cmdb_rel_ci');
+    rel.addQuery('child', ci.getUniqueValue());
+    rel.addQuery('type.name', 'Depends on::Used by');
+    rel.orderBy('sys_created_on');
+    rel.query();
+    while (rel.next()) {
+      var pid = rel.getValue('parent');
+      if (seen[pid]) {
+        continue;
+      }
+      seen[pid] = true;
+      var consumer = this.getCi(pid);
+      if (!consumer || consumer.instanceOf('cmdb_ci_service')) {
+        continue;
+      }
+      consumers.push(consumer);
+    }
+    if (consumers.length === 0) {
+      this.logActivity(alert, 'info', 'consumingServiceInstance',
+        'No CI depends on ' + this.describe(ci) + " ('Depends on::Used by'), so there is no consuming " +
+        'service instance to resolve it through.');
+      return null;
+    }
+
+    var self = this;
+    var candidates = [];
+    for (var i = 0; i < consumers.length; i++) {
+      var instances = this.modelledServiceInstancesHolding(consumers[i].getUniqueValue()).linked;
+      for (var j = 0; j < instances.length; j++) {
+        candidates.push({ consumer: consumers[i], instance: instances[j] });
+      }
+    }
+    if (candidates.length === 0) {
+      var consumerNames = [];
+      for (var k = 0; k < consumers.length; k++) {
+        consumerNames.push(this.describe(consumers[k]));
+      }
+      this.logActivity(alert, 'info', 'consumingServiceInstance',
+        'The CIs that depend on ' + this.describe(ci) + ' belong to no modelled service instance ' +
+        'either: ' + consumerNames.join(', ') + '.');
+      return null;
+    }
+
+    var chosen = this.pickFirstAndLogIfAmbiguous(alert, 'consumingServiceInstance', candidates,
+      function (c) { return self.describe(c.consumer) + ' -> ' + self.describe(c.instance); });
+    this.logActivity(alert, 'info', 'consumingServiceInstance',
+      'Resolved CI ' + this.describe(ci) + ' to service instance ' + this.describe(chosen.instance) +
+      ' through its consumer ' + this.describe(chosen.consumer) + " ('Depends on::Used by').");
+    this.logAlternateTechnicalPath(alert, ci);
+    return chosen.instance;
+  },
+
+  /**
+   * Record, without using it, the Dynamic CI Group and technical offering the CI would have
+   * resolved to. Written when a business offering was reached another way, so the work note shows
+   * both owners of the failed component.
+   */
+  logAlternateTechnicalPath: function (alert, ci) {
+    var assoc = new GlideRecord('svc_ci_assoc');
+    assoc.addQuery('ci_id', ci.getUniqueValue());
+    assoc.addQuery('service_id.sys_class_name', 'cmdb_ci_query_based_service');
+    assoc.query();
+    while (assoc.next()) {
+      var group = this.getCi(assoc.getValue('service_id'));
+      if (!group) {
+        continue;
+      }
+      var rels = this.getOfferingRelationshipsFor(group.getUniqueValue());
+      for (var i = 0; i < rels.length; i++) {
+        var offering = this.getOffering(rels[i].parent);
+        if (offering) {
+          this.logActivity(alert, 'info', 'serviceOffering',
+            'Not used, recorded for the multiple-offerings case: ' + this.describe(ci) +
+            ' is also a member of Dynamic CI Group ' + this.describe(group) + ', whose technical ' +
+            'offering is ' + this.describe(offering) + '.');
         }
       }
     }
@@ -396,10 +552,10 @@ FindService.prototype = {
     } else {
       var rels = this.getOfferingRelationshipsFor(subject.getUniqueValue());
       if (rels.length > 0) {
+        var self = this;
         var rel = this.pickFirstAndLogIfAmbiguous(alert, 'serviceOffering', rels,
-          function (r) { return 'offering=' + r.parent; });
-        var offering = new GlideRecord('service_offering');
-        offering.get(rel.parent);
+          function (r) { return self.describe(self.getOffering(r.parent)); });
+        var offering = this.getOffering(rel.parent);
         this.logActivity(alert, 'info', 'serviceOffering',
           'Resolved ' + this.describe(subject) + ' to offering ' + this.describe(offering) +
           ' via the CSDM graph (' + rel.type + ').');

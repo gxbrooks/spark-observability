@@ -512,3 +512,96 @@ This creates two code paths that can drift in behavior, escaping rules, and requ
 - Clear decision documented on one-path vs two-path rendering.
 - If two paths remain, equivalence tests or validation added.
 - If one path is chosen, fallback removed and prerequisites documented.
+
+---
+
+## Developer Environment (myenv boundary)
+
+The rule: **myenv owns the workstation, this repository owns the lab and the
+Spark/observability stack.** The AsciiDoctor toolchain and the `.adoc` renderer moved to
+myenv on 2026-12-06 (`~/repos/myenv/assert/assert_asciidoctor.sh`,
+`~/repos/myenv/utils/render_adoc.sh`, `~/repos/myenv/assets/asciidoctor/`). The items below
+are the rest of that migration, deliberately deferred.
+
+### Migrate the Ansible and Terraform installs to myenv
+
+**Priority**: Medium
+**Status**: Not Started
+**Estimated Effort**: 0.5–1 day
+
+**Description**:
+Ansible and Terraform are prerequisites for every automation project, not just this one,
+but myenv installs neither today — it has no `ansible`, `terraform`, `kubectl`, `pipx` or
+`java` anywhere in its tree. They are currently installed only as a side effect of running
+this repository's client-node setup, so a fresh machine cannot run Ansible or Terraform
+until spark-observability is cloned.
+
+**What to move**:
+
+1. `linux/assert_terraform.sh` → myenv. The installer (resolve the latest release, download
+   the official zip from `releases.hashicorp.com`, install to `/usr/local/bin` or
+   `~/.local/bin`) is entirely generic. Its only coupling is reading `required_version` out
+   of `automation/terraform/providers.tf` (`>= 1.9`); give the myenv version a
+   `--Version` / `--Constraint` flag and leave a thin caller here that passes this
+   repository's constraint.
+2. The general half of `PACKAGES=(...)` in `linux/assert_client_node.sh` (~line 224) →
+   myenv's package policy: `ansible-core`, `jq`, `make`, `tree`, `tmux`, `unzip`,
+   `yamllint`, `kubectl`, `keychain`, `bind9-dnsutils`, `traceroute`. Keep `maven`,
+   `python3-toml` and `hdfs-cli` here.
+3. Add `ansible-lint` via `pipx` on the myenv side.
+
+**What stays here**: Ansible *collections* and Python libraries are project dependencies,
+not workstation tooling. This repository uses `ansible.posix`, `community.general` and
+`kubernetes.core` with no manifest at all — add `automation/ansible/requirements.yml` as
+part of this work, so the line is clean: myenv supplies `ansible-galaxy`, this repository
+says what to fetch.
+
+**Do not move** `linux/assert_packages.sh`. It is a generic primitive, but
+`assert_managed_node.sh` calls it when bootstrapping lab nodes that never have myenv
+checked out, so this copy must stand alone. myenv's same-named script is a package
+*policy*, a different thing that happens to share a name.
+
+**Related clean-ups** (fold in or split out):
+- `linux/assert_chrome_installed.sh` duplicates myenv's `google-chrome-stable` in
+  `EXTERNAL_REPO_PACKAGES`. Drop the call at `linux/assert_client_node.sh` ~line 423.
+- The shared docinfo still lives at
+  `specifications/servicenow/docs/Log_to_Incident/docinfo/` (with
+  `docs/Modeling_Best_Practices/docinfo` symlinked to it, and `.vscode/settings.json`
+  pointing at it for preview). myenv now carries the canonical copy in
+  `assets/asciidoctor/docinfo/`. Decide whether this repository keeps a local override
+  under `docs/asciidoctor/docinfo/` or drops its copy entirely.
+- `render_adoc.sh` passes `-a pdf-theme=...` on the command line, which outranks a
+  document's own `:pdf-theme:`. `Log_to_Incident.adoc` declares
+  `:pdf-theme: {docdir}/../styles/problem-to-incident-theme.yml` and is therefore being
+  rendered with the shared theme instead. Make theme precedence symmetric with docinfo
+  (the document wins) once the output change has been eyeballed.
+
+**Success Criteria**:
+- A fresh workstation can run `ansible --version` and `terraform version` after
+  `~/repos/myenv/assert_myenv.sh` alone, with no project repository cloned.
+- `linux/assert_client_node.sh` installs only Spark/observability-specific tooling.
+
+---
+
+### Migrate the Grafana build utilities (Go and Node.js) to myenv
+
+**Priority**: Low
+**Status**: Not Started
+**Estimated Effort**: 0.5 day
+
+**Description**:
+`linux/assert_grafana_build_utilities.sh` installs `golang-go` and `nodejs`. Those are
+general development toolchains wearing a project-specific name — nothing in the script is
+Grafana-specific beyond the comment and the verification output.
+
+**Action**:
+Split it once a second repository needs Go or Node. The install belongs in myenv (as
+`assert_go.sh` / `assert_node.sh`, or as entries in the workstation package policy); if any
+Grafana-plugin-specific step survives the split, keep that part here and have it depend on
+the myenv toolchain. Until a second consumer exists, leaving it here is the cheaper
+position — splitting now buys nothing and adds a cross-repository dependency.
+
+**Success Criteria**:
+- Go and Node.js are available on a workstation set up by myenv alone.
+- `linux/assert_grafana_build_utilities.sh` is either removed or reduced to
+  Grafana-plugin-specific steps.
