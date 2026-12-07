@@ -22,8 +22,12 @@ leaving the reference unlinked.
 
 URL formats (take the hosts from the active instance and the Dynatrace vars; never guess them):
 
-- Dynatrace problem: `<DT_UI_URL>/#problems/problemdetails;pid=<problemId>`
-  (problemId is the long `…V2` ID, not the P-number)
+- Dynatrace problem: `<DT_TENANT_URL>/ui/apps/dynatrace.davis.problems/problem/<problemId>`
+  (problemId is the long `…V2` ID, not the P-number — the P-number is a display id and does not
+  resolve). The older `#problems/problemdetails;pid=…` form is the classic UI: on this
+  apps-based tenant it drops the reader on the quickstart landing page instead of the problem.
+  The ServiceNow alert enrichment already writes the correct form in its work note, so when a
+  problem is mentioned in an alert, copy the link from there rather than composing one.
 - Dynatrace entity: `<DT_UI_URL>/#newservices/serviceOverview;id=<SERVICE-…>` for services,
   otherwise `<DT_UI_URL>/ui/entity/<ENTITY-ID>`
 - ServiceNow record: `https://<instance>.service-now.com/nav_to.do?uri=<table>.do%3Fsys_id%3D<sys_id>`

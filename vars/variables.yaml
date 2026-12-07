@@ -364,6 +364,47 @@ DT_HOST_DISK_USAGE_THRESHOLD:
   value: 80
   contexts: [dynatrace-ansible, dynatrace-terraform]
 
+# specifications/dynatrace/integrations/spark-service-response-time-anomaly-detection.json.j2
+# Response-time anomaly detection for every service on the spark-observability host group.
+# Auto (baseline) rather than fixed, because one host group now carries services whose normal
+# median response time spans four orders of magnitude -- orderingdb 0.4 ms, Catalog.API 3.9 ms,
+# Ordering.API 53 ms, a long-polling AsyncEventingBasicConsumer 4,979 ms (measured over 7 days,
+# 2026-12-06). No single absolute number is "slow" for all of them. A service must exceed BOTH
+# the millisecond floor and the percentage to alert, so the floor protects sub-10 ms services
+# from alerting on noise and the percentage keeps the test meaningful for slow ones.
+# Calibration: on Ordering.API (median 53.1 ms, p90 62.5 ms) 10 ms + 20% puts the alert point at
+# 63.7 ms -- roughly one minute in ten, which is the intended aggressiveness.
+DT_SERVICE_RT_DEGRADATION_MS:
+  section: Dynatrace L2I pipelines
+  value: 10
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_SERVICE_RT_DEGRADATION_PERCENT:
+  section: Dynatrace L2I pipelines
+  value: 20
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_SERVICE_RT_SLOWEST_MS:
+  section: Dynatrace L2I pipelines
+  value: 100
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_SERVICE_RT_SLOWEST_PERCENT:
+  section: Dynatrace L2I pipelines
+  value: 50
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+DT_SERVICE_RT_MIN_REQUESTS_PER_MINUTE:
+  section: Dynatrace L2I pipelines
+  value: 5
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
+# Three minutes, not one: a single slow minute in a lab that runs bursty Spark jobs is noise.
+DT_SERVICE_RT_MINUTES_ABNORMAL:
+  section: Dynatrace L2I pipelines
+  value: 3
+  contexts: [dynatrace-ansible, dynatrace-terraform]
+
 # specifications/dynatrace/integrations/k8s-container-restarts-metric-event.json.j2
 # Dynatrace's own builtin:anomaly-detection.kubernetes.workload already detects container
 # restarts (threshold 1 over 2 minutes) but raises a Davis problem with no sn-* properties,

@@ -5,13 +5,14 @@
 # rather than to individual SERVICE entities: SERVICE ids are ephemeral
 # (regenerated when OneAgent rediscovers a service after inactivity), so a
 # HOST_GROUP scope is the durable IaC match key and it also covers services
-# not yet discovered. responseTime uses fixed (not auto/adaptive-baseline)
-# thresholds deliberately: auto mode needs historical data a newly-discovered
-# service does not have, so a short test burst produces no anomaly even when
-# correctly configured (verified empirically this session). Fixed thresholds
-# (20ms all-requests / 50ms slowest-10%, >=3 req/min for 1 minute) are tight
-# relative to this environment's observed idle response times (2-6ms) so a
-# real load-driven slowdown trips them without requiring a baseline.
+# not yet discovered. responseTime uses auto (adaptive-baseline) detection.
+# It was fixed at 2ms/5ms from 2026-09-30, when this host group carried only
+# the Spark Jetty handlers (1.4-4ms) and that number was chosen deliberately
+# below the floor to force one demonstration problem. eShop later joined the
+# same host group, and a single absolute threshold cannot serve services whose
+# normal median spans 0.4ms (orderingdb) to 4,979ms (a long-polling consumer).
+# Auto compares each service against its own baseline; the millisecond floor
+# in vars/variables.yaml keeps sub-10ms services from alerting on noise.
 # builtin:anomaly-detection.services is single-object-per-scope, so this
 # object fully replaces the inherited default for services in this host
 # group; the spec mirrors failureRate too so that does not regress (values
@@ -56,6 +57,14 @@
     src: "{{ dt_integrations_dir }}/spark-service-response-time-anomaly-detection.json.j2"
     dest: /tmp/spark-service-response-time-anomaly-detection.json
     mode: "0644"
+  # vars: override so tf_template sees rendered values (see apply-infrastructure-metric-events.yml).
+  vars:
+    dt_service_rt_degradation_ms: "{{ DT_SERVICE_RT_DEGRADATION_MS }}"
+    dt_service_rt_degradation_percent: "{{ DT_SERVICE_RT_DEGRADATION_PERCENT }}"
+    dt_service_rt_slowest_ms: "{{ DT_SERVICE_RT_SLOWEST_MS }}"
+    dt_service_rt_slowest_percent: "{{ DT_SERVICE_RT_SLOWEST_PERCENT }}"
+    dt_service_rt_min_requests_per_minute: "{{ DT_SERVICE_RT_MIN_REQUESTS_PER_MINUTE }}"
+    dt_service_rt_minutes_abnormal: "{{ DT_SERVICE_RT_MINUTES_ABNORMAL }}"
   delegate_to: localhost
   run_once: true
 

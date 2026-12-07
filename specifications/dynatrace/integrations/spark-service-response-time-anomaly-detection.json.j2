@@ -4,19 +4,20 @@
   "value": {
     "responseTime": {
       "enabled": true,
-      "detectionMode": "fixed",
-      "fixedDetection": {
+      "detectionMode": "auto",
+      "autoDetection": {
         "responseTimeAll": {
-          "degradationMilliseconds": 2.0
+          "degradationMilliseconds": ${dt_service_rt_degradation_ms},
+          "degradationPercent": ${dt_service_rt_degradation_percent}
         },
         "responseTimeSlowest": {
-          "slowestDegradationMilliseconds": 5.0
+          "slowestDegradationMilliseconds": ${dt_service_rt_slowest_ms},
+          "slowestDegradationPercent": ${dt_service_rt_slowest_percent}
         },
         "overAlertingProtection": {
-          "requestsPerMinute": 3.0,
-          "minutesAbnormalState": 1
-        },
-        "sensitivity": "high"
+          "requestsPerMinute": ${dt_service_rt_min_requests_per_minute},
+          "minutesAbnormalState": ${dt_service_rt_minutes_abnormal}
+        }
       }
     },
     "failureRate": {

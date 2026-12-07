@@ -90,7 +90,13 @@ locals {
   }))
 
   service_response_time = jsondecode(templatefile("${local.dt_integrations_dir}/spark-service-response-time-anomaly-detection.json.j2", {
-    dt_spark_hostgroup_entity_id = var.dt_spark_hostgroup_entity_id
+    dt_spark_hostgroup_entity_id          = var.dt_spark_hostgroup_entity_id
+    dt_service_rt_degradation_ms          = var.DT_SERVICE_RT_DEGRADATION_MS
+    dt_service_rt_degradation_percent     = var.DT_SERVICE_RT_DEGRADATION_PERCENT
+    dt_service_rt_slowest_ms              = var.DT_SERVICE_RT_SLOWEST_MS
+    dt_service_rt_slowest_percent         = var.DT_SERVICE_RT_SLOWEST_PERCENT
+    dt_service_rt_min_requests_per_minute = var.DT_SERVICE_RT_MIN_REQUESTS_PER_MINUTE
+    dt_service_rt_minutes_abnormal        = var.DT_SERVICE_RT_MINUTES_ABNORMAL
   }))
 
   # eShop (namespace eshop). The routing entry that sends eShop container logs to this pipeline

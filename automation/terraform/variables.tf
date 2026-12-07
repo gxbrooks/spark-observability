@@ -95,6 +95,36 @@ variable "DT_HOST_DISK_USAGE_THRESHOLD" {
   description = "Disk used percentage above which the host disk usage metric event fires"
 }
 
+variable "DT_SERVICE_RT_DEGRADATION_MS" {
+  type        = number
+  description = "Milliseconds a service must exceed its response-time baseline by before alerting"
+}
+
+variable "DT_SERVICE_RT_DEGRADATION_PERCENT" {
+  type        = number
+  description = "Percentage a service must exceed its response-time baseline by before alerting"
+}
+
+variable "DT_SERVICE_RT_SLOWEST_MS" {
+  type        = number
+  description = "Milliseconds the slowest 10% of requests must exceed their baseline by"
+}
+
+variable "DT_SERVICE_RT_SLOWEST_PERCENT" {
+  type        = number
+  description = "Percentage the slowest 10% of requests must exceed their baseline by"
+}
+
+variable "DT_SERVICE_RT_MIN_REQUESTS_PER_MINUTE" {
+  type        = number
+  description = "Request rate below which response-time anomaly detection stays quiet"
+}
+
+variable "DT_SERVICE_RT_MINUTES_ABNORMAL" {
+  type        = number
+  description = "Consecutive abnormal minutes before a response-time problem opens"
+}
+
 variable "DT_K8S_RESTART_EVENT_SUMMARY" {
   type        = string
   description = "Summary (object identity) of the Kubernetes container restart metric event"
