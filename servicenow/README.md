@@ -79,7 +79,7 @@ Full env and flag reference: [`sn-sync/docs/usage.md`](../../sn-sync/docs/usage.
 ### Compliance audit
 
 `sn-sync-compliance` audits a region's CSDM model against
-[`docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc`](../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc).
+[Modeling_Best_Practices.adoc (SharePoint: Technology/CSDM-CMdb)(https://optimiz-my.sharepoint.com/personal/gbrooks_optimiz_ca/Documents/Documents/Technology/CSDM-CMdb/Modeling_Best_Practices.adoc).
 It is read-only and names the statement each finding fails:
 
 ```bash

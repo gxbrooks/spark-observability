@@ -111,7 +111,7 @@ documents.
 ```bash
 ~/repos/myenv/assert/assert_asciidoctor.sh --Check   # report what is missing
 ~/repos/myenv/assert/assert_asciidoctor.sh           # install ruby, the gems and graphviz
-~/repos/myenv/utils/render_adoc.sh docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc
+~/repos/myenv/utils/render_adoc.sh Modeling_Best_Practices.adoc (SharePoint: Technology/CSDM-CMdb)
 ```
 
 `render_adoc.sh` keeps every document looking the same: it adds `asciidoctor-diagram` for

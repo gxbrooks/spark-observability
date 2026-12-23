@@ -12,7 +12,7 @@ Tag-based mapping matches discovered workload CIs to service instances using **`
 | 2 | `discovery/docker/start.yml` | Sync containers; upsert `servicenow.com/*` on container CIs |
 | 3 | **Docker Pattern** horizontal discovery on Lab3 (`discovery/start.yml --tags discovery_scan`) | Enriches container/process relationships (vertical SM) |
 | 4 | KVA + `discovery/k8s/start.yml` | K8s pod CIs; KVA copies pod labels (including `servicenow.com/service-instance`); pod sync mirrors `servicenow.com/*` |
-| 5 | `discovery/host/deploy.yml` | Copies `servicenow.com/*` tags from Dynatrace process nodes to their process CIs (the SaaS connector does not import process tags). Host agents are **not** tag-based services: they are a TMS/TMO with a Technical Dynamic CI Group (see [Modeling Best Practices](../../../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc), agents and daemons installed on hosts) |
+| 5 | `discovery/host/deploy.yml` | Copies `servicenow.com/*` tags from Dynatrace process nodes to their process CIs (the SaaS connector does not import process tags). Host agents are **not** tag-based services: they are a TMS/TMO with a Technical Dynamic CI Group (see [Modeling Best Practices(https://optimiz-my.sharepoint.com/personal/gbrooks_optimiz_ca/Documents/Documents/Technology/CSDM-CMdb/Modeling_Best_Practices.adoc), agents and daemons installed on hosts) |
 | 6 | **Instance UI** (below) | Verify the Tag Category + tag population rule on each service instance |
 
 ### cmdb_key_value and table ACLs

@@ -210,7 +210,7 @@ backlog, and a queue has many publishers but one consumer. The hop runs only whe
 in no modelled service instance, so Deployment and service-instance alerts are unchanged, and the
 Dynamic CI Group path still answers for CIs with no consumer. The technical offering that was
 passed over is written to the alert's work note, unused, as the input to the multiple-offerings
-work. Diagrams: `docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio` (the path to the
+work. Diagrams: Queue_CSDM_Model.drawio (SharePoint: Technology/CSDM-CMdb) (the path to the
 offering) and `Queue_Runtime_CIs.drawio` (the same queue's runtime CIs).
 
 Service instances that belong to no offering (Dynatrace-generated calculated services such as

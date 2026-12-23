@@ -610,7 +610,7 @@ checked out, so this copy must stand alone. myenv's same-named script is a packa
   `EXTERNAL_REPO_PACKAGES`. Drop the call at `linux/assert_client_node.sh` ~line 423.
 - The shared docinfo still lives at
   `specifications/servicenow/docs/Log_to_Incident/docinfo/` (with
-  `docs/Modeling_Best_Practices/docinfo` symlinked to it, and `.vscode/settings.json`
+  SharePoint Technology/CSDM-CMdbdocinfo` symlinked to it, and `.vscode/settings.json`
   pointing at it for preview). myenv now carries the canonical copy in
   `assets/asciidoctor/docinfo/`. Decide whether this repository keeps a local override
   under `docs/asciidoctor/docinfo/` or drops its copy entirely.

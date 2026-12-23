@@ -4,7 +4,7 @@ Living doc. Started 2026-11-26. Spec: `specifications/servicenow/regions/brooks-
 (applied with `playbooks/servicenow/csdm/deploy.yml`). Diagrams and tagging snippets:
 `eShop_Architecture.pptx` (generator: `tools/build_eshop_architecture_pptx.py`). The queue CI's
 path to its offering, and the runtime CIs underneath it, are drawn in
-`docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio` and `Queue_Runtime_CIs.drawio`.
+Queue_CSDM_Model.drawio (SharePoint: Technology/CSDM-CMdb) and `Queue_Runtime_CIs.drawio`.
 
 ## Model
 
@@ -65,7 +65,7 @@ Points 2 and 3 need the CMDB to connect the failed component to the business ser
 - Tag-based mapping puts the Deployment into its service instance.
 - `FindService.findConsumingServiceInstance` walks that chain (added 2026-12-05), so a queue
   incident carries the business offering of the workload that drains the queue, not the broker's
-  technical offering. Diagram: `docs/Modeling_Best_Practices/Queue_CSDM_Model.drawio`.
+  technical offering. Diagram: Queue_CSDM_Model.drawio (SharePoint: Technology/CSDM-CMdb).
 
 **Settled 2026-12-05:** the queue does *not* have to be a member of the service instance.
 `queue ← Deployment ∈ service instance` resolves, because FindService takes the

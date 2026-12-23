@@ -106,7 +106,7 @@ Every tag value on a deployed workload must have **one** authoritative definitio
 
 Do not duplicate Compose service names or Kubernetes label selectors in CSDM. CSDM declares the Application Service and its relationships; the container spec carries everything Discovery must read from the runtime.
 
-Host agents without a container or pod label surface are modeled as a **technology management service** with one Technical Dynamic CI Group over their process CIs, not as per-host service instances and never via the host — see [Modeling Best Practices, statements 3.4–3.7](../../../docs/Modeling_Best_Practices/Modeling_Best_Practices.adoc).
+Host agents without a container or pod label surface are modeled as a **technology management service** with one Technical Dynamic CI Group over their process CIs, not as per-host service instances and never via the host — see [Modeling Best Practices, statements 3.4–3.7(https://optimiz-my.sharepoint.com/personal/gbrooks_optimiz_ca/Documents/Documents/Technology/CSDM-CMdb/Modeling_Best_Practices.adoc).
 
 ---
 
